@@ -6,3 +6,11 @@ publish = false
 description = "Attributable contributions, evidence, and revisable judgments"
 
 [dependencies]
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tracing-mock = "=0.1.0-beta.3"
+
+[[bench]]
+name = "graph"
+harness = false

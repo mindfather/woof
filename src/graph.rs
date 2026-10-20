@@ -60,6 +60,18 @@ impl Graph {
         principal: &impl AuthenticatedPrincipal,
         draft: ArtifactDraft,
     ) -> Result<Inserted, Error> {
+        let span = tracing::debug_span!("woof.add_artifact");
+        span.in_scope(|| {
+            let result = self.add_artifact_inner(principal, draft);
+            trace_insert(&result);
+            result
+        })
+    }
+    fn add_artifact_inner(
+        &mut self,
+        principal: &impl AuthenticatedPrincipal,
+        draft: ArtifactDraft,
+    ) -> Result<Inserted, Error> {
         text(&draft.revision, "revision", 4096)?;
         text(&draft.media_type, "media_type", 256)?;
         if let Some(location) = &draft.location {
@@ -71,6 +83,18 @@ impl Graph {
         }))
     }
     pub fn contribute(
+        &mut self,
+        principal: &impl AuthenticatedPrincipal,
+        draft: ContributionDraft,
+    ) -> Result<Inserted, Error> {
+        let span = tracing::debug_span!("woof.contribute");
+        span.in_scope(|| {
+            let result = self.contribute_inner(principal, draft);
+            trace_insert(&result);
+            result
+        })
+    }
+    fn contribute_inner(
         &mut self,
         principal: &impl AuthenticatedPrincipal,
         draft: ContributionDraft,
@@ -94,6 +118,18 @@ impl Graph {
     /// Changes require present targets so authorship can be checked. A host
     /// importing out-of-order changes must retry after dependencies arrive.
     pub fn change(
+        &mut self,
+        principal: &impl AuthenticatedPrincipal,
+        draft: ChangeDraft,
+    ) -> Result<Inserted, Error> {
+        let span = tracing::debug_span!("woof.change");
+        span.in_scope(|| {
+            let result = self.change_inner(principal, draft);
+            trace_insert(&result);
+            result
+        })
+    }
+    fn change_inner(
         &mut self,
         principal: &impl AuthenticatedPrincipal,
         draft: ChangeDraft,
@@ -233,6 +269,27 @@ impl Graph {
         max_nodes: usize,
         max_depth: usize,
     ) -> Result<Traversal, Error> {
+        let span = tracing::debug_span!("woof.traverse", max_nodes, max_depth);
+        span.in_scope(|| {
+            let result = self.traverse_inner(root, max_nodes, max_depth);
+            match &result {
+                Ok(walk) => tracing::debug!(
+                    outcome = "ok",
+                    visited = walk.visited.len(),
+                    unresolved = walk.unresolved.len(),
+                    truncated = walk.truncated
+                ),
+                Err(error) => tracing::debug!(outcome = "rejected", error = error_code(error)),
+            }
+            result
+        })
+    }
+    fn traverse_inner(
+        &self,
+        root: &RecordId,
+        max_nodes: usize,
+        max_depth: usize,
+    ) -> Result<Traversal, Error> {
         if max_nodes == 0 || max_nodes > 10000 || max_depth > 128 {
             return Err(Error::InvalidTraversalLimit);
         }
@@ -272,5 +329,28 @@ impl Graph {
             }
         }
         Ok(result)
+    }
+}
+
+// Only bounded structural codes are observable. Never format caller-owned data,
+// principals, IDs, custom relations, schema names, payloads, or error contents.
+fn trace_insert(result: &Result<Inserted, Error>) {
+    match result {
+        Ok(Inserted::New) => tracing::debug!(outcome = "new"),
+        Ok(Inserted::AlreadyPresent) => tracing::debug!(outcome = "already_present"),
+        Err(error) => tracing::debug!(outcome = "rejected", error = error_code(error)),
+    }
+}
+fn error_code(error: &Error) -> &'static str {
+    match error {
+        Error::InvalidField(_) => "invalid_field",
+        Error::TooManyLinks => "too_many_links",
+        Error::IdConflict => "id_conflict",
+        Error::MissingTarget => "missing_target",
+        Error::WrongTargetType => "wrong_target_type",
+        Error::UnauthorizedChange => "unauthorized_change",
+        Error::InvalidReplacement => "invalid_replacement",
+        Error::SupersessionCycle => "supersession_cycle",
+        Error::InvalidTraversalLimit => "invalid_traversal_limit",
     }
 }
