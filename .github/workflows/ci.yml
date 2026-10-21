@@ -23,3 +23,4 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: cargo +stable run --locked --example automugen
       - run: cargo +stable run --locked --example ableton
+      - run: cargo +stable run --locked --example conversation

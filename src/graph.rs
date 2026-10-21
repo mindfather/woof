@@ -334,14 +334,14 @@ impl Graph {
 
 // Only bounded structural codes are observable. Never format caller-owned data,
 // principals, IDs, custom relations, schema names, payloads, or error contents.
-fn trace_insert(result: &Result<Inserted, Error>) {
+pub(crate) fn trace_insert(result: &Result<Inserted, Error>) {
     match result {
         Ok(Inserted::New) => tracing::debug!(outcome = "new"),
         Ok(Inserted::AlreadyPresent) => tracing::debug!(outcome = "already_present"),
         Err(error) => tracing::debug!(outcome = "rejected", error = error_code(error)),
     }
 }
-fn error_code(error: &Error) -> &'static str {
+pub(crate) fn error_code(error: &Error) -> &'static str {
     match error {
         Error::InvalidField(_) => "invalid_field",
         Error::TooManyLinks => "too_many_links",

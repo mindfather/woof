@@ -52,6 +52,8 @@ macro_rules! id {
     };
 }
 id!(RecordId);
+id!(ConversationId);
+id!(MessageId);
 id!(ActorId);
 id!(SubjectId);
 id!(ContextId);

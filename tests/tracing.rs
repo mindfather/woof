@@ -166,3 +166,121 @@ fn rejected_traversal_emits_only_static_error() {
     });
     handle.assert_finished();
 }
+
+#[test]
+fn messages_emit_only_static_outcomes() {
+    let mut conversation = Conversation::new(ConversationId::new("conversation:PRIVATE").unwrap());
+    let session = Session(ActorId::new("actor:PRIVATE").unwrap());
+    let draft = MessageDraft {
+        id: MessageId::new("message:PRIVATE").unwrap(),
+        body: "PRIVATE".into(),
+        reply_to: None,
+    };
+    check("woof.append_message", "new", None, || {
+        conversation.append(&session, draft.clone()).unwrap();
+    });
+    check("woof.append_message", "already_present", None, || {
+        conversation.append(&session, draft.clone()).unwrap();
+    });
+    let other = Session(ActorId::new("actor:OTHER_PRIVATE").unwrap());
+    check(
+        "woof.append_message",
+        "rejected",
+        Some("id_conflict"),
+        || {
+            assert_eq!(
+                conversation.append(&other, draft.clone()),
+                Err(Error::IdConflict)
+            );
+        },
+    );
+    let missing = MessageDraft {
+        id: MessageId::new("message:OTHER_PRIVATE").unwrap(),
+        body: "PRIVATE".into(),
+        reply_to: Some(MessageId::new("message:MISSING_PRIVATE").unwrap()),
+    };
+    check(
+        "woof.append_message",
+        "rejected",
+        Some("missing_target"),
+        || {
+            assert_eq!(
+                conversation.append(&session, missing),
+                Err(Error::MissingTarget)
+            );
+        },
+    );
+    let invalid = MessageDraft {
+        body: "".into(),
+        ..draft
+    };
+    check(
+        "woof.append_message",
+        "rejected",
+        Some("invalid_field"),
+        || {
+            assert_eq!(
+                conversation.append(&session, invalid),
+                Err(Error::InvalidField("message_body"))
+            );
+        },
+    );
+}
+
+#[test]
+fn message_pages_emit_only_limits_and_counts() {
+    let conversation = Conversation::new(ConversationId::new("conversation:PRIVATE").unwrap());
+    for backwards in [false, true] {
+        for (limit, error) in [
+            (1, None),
+            (0, Some("invalid_field")),
+            (2, Some("missing_target")),
+        ] {
+            let span = expect::span()
+                .named("woof.message_page")
+                .at_level(tracing::Level::DEBUG);
+            let fields = match error {
+                None => expect::field("outcome")
+                    .with_value(&"ok")
+                    .and(expect::field("returned").with_value(&0usize))
+                    .and(expect::field("has_more").with_value(&false))
+                    .only(),
+                Some(error) => expect::field("outcome")
+                    .with_value(&"rejected")
+                    .and(expect::field("error").with_value(&error))
+                    .only(),
+            };
+            let (subscriber, handle) = subscriber::mock()
+                .new_span(
+                    span.clone().with_fields(
+                        expect::field("limit")
+                            .with_value(&limit)
+                            .and(expect::field("backwards").with_value(&backwards))
+                            .only(),
+                    ),
+                )
+                .enter(span.clone())
+                .event(
+                    expect::event()
+                        .at_level(tracing::Level::DEBUG)
+                        .with_fields(fields)
+                        .with_ancestry(expect::has_contextual_parent(span.clone())),
+                )
+                .exit(span.clone())
+                .drop_span(span)
+                .only()
+                .run_with_handle();
+            tracing::subscriber::with_default(subscriber, || {
+                let missing = MessageId::new("message:PRIVATE").unwrap();
+                let cursor = if limit == 2 { Some(&missing) } else { None };
+                let result = if backwards {
+                    conversation.messages_before(cursor, limit)
+                } else {
+                    conversation.messages_after(cursor, limit)
+                };
+                assert_eq!(result.is_err(), error.is_some());
+            });
+            handle.assert_finished();
+        }
+    }
+}
