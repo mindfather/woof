@@ -58,6 +58,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // supplied by woof. Both conversation and message IDs are retained.
         discussion:Some(DiscussionRef {system:"example-workshop".into(),reference:format!("{} / {}",conversation.id(),reply)}),
     })?;
+    // The conversational body can change or disappear independently of Alice's
+    // durable rationale. Revision checks prevent stale clients overwriting edits.
+    conversation.edit(
+        &bob,
+        &reply,
+        0,
+        "We should compare at matched loudness.".into(),
+    )?;
+    conversation.remove(&bob, &reply, 1)?;
+    assert!(conversation.get(&reply).unwrap().data().body.is_none());
+    assert_eq!(conversation.get(&reply).unwrap().revision(), 2);
     println!(
         "{} plain messages; {} separately attributable knowledge records",
         conversation.len(),

@@ -51,7 +51,7 @@ fn check(model: &Model, actual: &Conversation) {
                 let message = actual.get(&mid(id)).unwrap();
                 assert_eq!(message.data().id, mid(id));
                 assert_eq!(message.author().as_str(), format!("actor:{}", value.actor));
-                assert_eq!(message.data().body, format!("body{}", value.body));
+                assert_eq!(message.data().body, Some(format!("body{}", value.body)));
                 assert_eq!(message.data().reply_to, value.parent.map(mid));
                 if let Some(parent) = value.parent {
                     assert!(

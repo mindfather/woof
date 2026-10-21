@@ -284,3 +284,104 @@ fn message_pages_emit_only_limits_and_counts() {
         }
     }
 }
+
+#[test]
+fn message_lifecycle_traces_only_operation_and_outcome() {
+    fn check_change(
+        operation: &'static str,
+        outcome: &'static str,
+        error: Option<&'static str>,
+        f: impl FnOnce(),
+    ) {
+        let span = expect::span()
+            .named("woof.change_message")
+            .at_level(tracing::Level::DEBUG);
+        let fields = match error {
+            None => expect::field("outcome").with_value(&outcome).only(),
+            Some(error) => expect::field("outcome")
+                .with_value(&outcome)
+                .and(expect::field("error").with_value(&error))
+                .only(),
+        };
+        let (subscriber, handle) = subscriber::mock()
+            .new_span(
+                span.clone()
+                    .with_fields(expect::field("operation").with_value(&operation).only()),
+            )
+            .enter(span.clone())
+            .event(
+                expect::event()
+                    .at_level(tracing::Level::DEBUG)
+                    .with_fields(fields)
+                    .with_ancestry(expect::has_contextual_parent(span.clone())),
+            )
+            .exit(span.clone())
+            .drop_span(span)
+            .only()
+            .run_with_handle();
+        tracing::subscriber::with_default(subscriber, f);
+        handle.assert_finished();
+    }
+    struct Moderator(Session, bool);
+    impl AuthenticatedPrincipal for Moderator {
+        fn actor(&self) -> &ActorId {
+            self.0.actor()
+        }
+    }
+    impl ConversationModerator for Moderator {
+        fn can_remove(&self, _: &ConversationId, _: &MessageId) -> bool {
+            self.1
+        }
+    }
+    let owner = Session(ActorId::new("actor:PRIVATE").unwrap());
+    let id = MessageId::new("message:PRIVATE").unwrap();
+    let mut c = Conversation::new(ConversationId::new("conversation:PRIVATE").unwrap());
+    c.append(
+        &owner,
+        MessageDraft {
+            id: id.clone(),
+            body: "PRIVATE original".into(),
+            reply_to: None,
+        },
+    )
+    .unwrap();
+    check_change("edit", "new", None, || {
+        c.edit(&owner, &id, 0, "PRIVATE changed".into()).unwrap();
+    });
+    check_change("edit", "already_present", None, || {
+        c.edit(&owner, &id, 0, "PRIVATE changed".into()).unwrap();
+    });
+    check_change("edit", "rejected", Some("revision_conflict"), || {
+        assert_eq!(
+            c.edit(&owner, &id, 0, "PRIVATE other".into()),
+            Err(Error::RevisionConflict)
+        );
+    });
+    let moderator = Moderator(
+        Session(ActorId::new("actor:MODERATOR_PRIVATE").unwrap()),
+        false,
+    );
+    check_change(
+        "moderated_remove",
+        "rejected",
+        Some("unauthorized_change"),
+        || {
+            assert_eq!(
+                c.moderate_remove(&moderator, &id, 1),
+                Err(Error::UnauthorizedChange)
+            );
+        },
+    );
+    check_change("author_remove", "new", None, || {
+        c.remove(&owner, &id, 1).unwrap();
+    });
+    check_change("author_remove", "already_present", None, || {
+        c.remove(&owner, &id, 1).unwrap();
+    });
+    check_change("edit", "rejected", Some("message_removed"), || {
+        assert_eq!(
+            c.edit(&owner, &id, 2, "PRIVATE resurrect".into()),
+            Err(Error::MessageRemoved)
+        );
+    });
+}

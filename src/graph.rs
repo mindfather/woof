@@ -352,5 +352,8 @@ pub(crate) fn error_code(error: &Error) -> &'static str {
         Error::InvalidReplacement => "invalid_replacement",
         Error::SupersessionCycle => "supersession_cycle",
         Error::InvalidTraversalLimit => "invalid_traversal_limit",
+        Error::RevisionConflict => "revision_conflict",
+        Error::RevisionExhausted => "revision_exhausted",
+        Error::MessageRemoved => "message_removed",
     }
 }
