@@ -10,10 +10,12 @@ extern crate alloc;
 #[cfg(all(test, not(feature = "std")))]
 extern crate std;
 
+mod contribution_view;
 mod conversation;
 mod graph;
 mod model;
 mod view;
+pub use contribution_view::*;
 pub use conversation::*;
 pub use graph::*;
 pub use model::*;
