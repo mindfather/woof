@@ -41,6 +41,7 @@ fn snapshot_traces_omit_all_content_and_paths() {
     check("woof.snapshot_decode", "rejected", || {
         assert!(decode_snapshot(b"PRIVATE", SnapshotLimits::default()).is_err());
     });
+    #[cfg(feature = "std")]
     check("woof.snapshot_load", "rejected", || {
         assert!(load_snapshot(
             "PRIVATE",
@@ -53,6 +54,7 @@ fn snapshot_traces_omit_all_content_and_paths() {
     });
 }
 
+#[cfg(feature = "std")]
 #[test]
 fn snapshot_save_traces_failed_replacement_without_path() {
     let mut mock = subscriber::mock();

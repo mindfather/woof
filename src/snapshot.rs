@@ -1,9 +1,10 @@
 //! Bounded current-state snapshots for trusted, single-writer storage.
 use crate::conversation::{Message, MessageChangeKind, MessageChangeReceipt, MessageData};
 use crate::{ActorId, Conversation, ConversationId, Error, MessageId};
+use alloc::{borrow::ToOwned, collections::BTreeMap, vec::Vec};
+use core::fmt;
+#[cfg(feature = "std")]
 use std::{
-    collections::BTreeMap,
-    fmt,
     fs::File,
     io::{self, Read},
     path::Path,
@@ -42,6 +43,7 @@ pub enum SnapshotError {
     LimitExceeded,
     InvalidFormat(&'static str),
     InvalidRecord(Error),
+    #[cfg(feature = "std")]
     Io(io::Error),
 }
 impl fmt::Display for SnapshotError {
@@ -49,7 +51,8 @@ impl fmt::Display for SnapshotError {
         write!(f, "{self:?}")
     }
 }
-impl std::error::Error for SnapshotError {}
+impl core::error::Error for SnapshotError {}
+#[cfg(feature = "std")]
 impl From<io::Error> for SnapshotError {
     fn from(e: io::Error) -> Self {
         Self::Io(e)
@@ -62,6 +65,7 @@ impl From<Error> for SnapshotError {
 }
 
 /// Replacement errors distinguish an unchanged destination from uncertain durability.
+#[cfg(feature = "std")]
 #[derive(Debug)]
 pub enum SnapshotSaveError {
     /// Replacement was not performed by this call. A private staging file may remain.
@@ -70,11 +74,13 @@ pub enum SnapshotSaveError {
     /// Do not assume the old snapshot is still current, or blindly retry stale data.
     AfterReplace(io::Error),
 }
+#[cfg(feature = "std")]
 impl fmt::Display for SnapshotSaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self:?}")
     }
 }
+#[cfg(feature = "std")]
 impl std::error::Error for SnapshotSaveError {}
 
 struct Encoder {
@@ -175,7 +181,7 @@ impl<'a> Decoder<'a> {
         if n > max {
             return Err(SnapshotError::LimitExceeded);
         }
-        std::str::from_utf8(self.take(n)?).map_err(|_| SnapshotError::InvalidFormat("utf8"))
+        core::str::from_utf8(self.take(n)?).map_err(|_| SnapshotError::InvalidFormat("utf8"))
     }
     fn optional_string(&mut self, max: usize) -> Result<Option<&'a str>, SnapshotError> {
         match self.byte()? {
@@ -280,6 +286,7 @@ fn decode(bytes: &[u8], limits: SnapshotLimits) -> Result<Conversation, Snapshot
     })
 }
 /// Bounded loading, no fallback to older snapshots on corruption.
+#[cfg(feature = "std")]
 pub fn load_snapshot(
     path: impl AsRef<Path>,
     limits: SnapshotLimits,
@@ -304,6 +311,7 @@ pub fn load_snapshot(
 /// Prepare a candidate, save it, then publish the in-memory
 /// candidate; mutating a live Conversation followed by save is not a transaction.
 /// Does not erase old disk blocks, backups, snapshots, or process-held clones.
+#[cfg(feature = "std")]
 pub fn save_snapshot(
     path: impl AsRef<Path>,
     conversation: &Conversation,
@@ -322,7 +330,7 @@ pub fn save_snapshot(
         result
     })
 }
-#[cfg(not(unix))]
+#[cfg(all(feature = "std", not(unix)))]
 fn replace(_: &Path, _: &[u8]) -> Result<(), SnapshotSaveError> {
     Err(SnapshotSaveError::BeforeReplace(SnapshotError::Io(
         io::Error::new(
@@ -331,11 +339,11 @@ fn replace(_: &Path, _: &[u8]) -> Result<(), SnapshotSaveError> {
         ),
     )))
 }
-#[cfg(unix)]
+#[cfg(all(feature = "std", unix))]
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), SnapshotSaveError> {
     replace_with(path, bytes, |_| Ok(()))
 }
-#[cfg(unix)]
+#[cfg(all(feature = "std", unix))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Write,
@@ -343,7 +351,7 @@ enum Stage {
     Rename,
     DirectorySync,
 }
-#[cfg(unix)]
+#[cfg(all(feature = "std", unix))]
 fn replace_with(
     path: &Path,
     bytes: &[u8],
@@ -602,7 +610,7 @@ mod tests {
             Err(SnapshotError::InvalidFormat("reply_order"))
         ));
     }
-    #[cfg(unix)]
+    #[cfg(all(feature = "std", unix))]
     #[test]
     fn relative_filename_and_load_budget() {
         let path =
@@ -635,7 +643,7 @@ mod tests {
         );
         std::fs::remove_file(path).unwrap();
     }
-    #[cfg(unix)]
+    #[cfg(all(feature = "std", unix))]
     #[test]
     fn replacement_failure_stages_preserve_or_publish_exactly() {
         use std::{

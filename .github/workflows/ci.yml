@@ -24,3 +24,19 @@ jobs:
       - run: cargo +stable run --locked --example automugen
       - run: cargo +stable run --locked --example ableton
       - run: cargo +stable run --locked --example conversation
+      - run: cargo +stable run --locked --example message_views
+      - name: Host tests without the std feature
+        run: |
+          cargo +stable check --locked --all-targets --no-default-features
+          cargo +stable clippy --locked --all-targets --no-default-features -- -D warnings
+          cargo +stable test --locked --release --all-targets --no-default-features
+          cargo +stable test --locked --doc --no-default-features
+          cargo +stable run --locked --example message_views --no-default-features
+          cargo +stable doc --locked --no-deps --no-default-features
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Bare-metal no_std library (no dev-feature unification)
+        run: |
+          rustup target add thumbv7em-none-eabi --toolchain stable
+          cargo +stable check --locked --lib --no-default-features --target thumbv7em-none-eabi
+          cargo +stable tree --locked --no-default-features -e normal,features

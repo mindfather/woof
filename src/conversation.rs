@@ -1,7 +1,7 @@
 //! Plain conversation, separate from evidence and judgments.
 use crate::model::text;
 use crate::{ActorId, AuthenticatedPrincipal, ConversationId, Error, Inserted, MessageId};
-use std::collections::BTreeMap;
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 /// Input for a new plain-text message. A reply is not endorsement or evidence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +59,12 @@ impl Message {
 pub struct MessagePage<'a> {
     pub messages: &'a [Message],
     pub has_more: bool,
+}
+impl MessagePage<'_> {
+    /// Project this page without cloning bodies; preserves order and tombstones.
+    pub fn views(&self) -> impl Iterator<Item = crate::MessageView<'_>> {
+        crate::message_views(self.messages)
+    }
 }
 
 /// One host-controlled conversation and visibility partition.

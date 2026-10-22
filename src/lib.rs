@@ -4,11 +4,19 @@
 //! authentication service or an access-controlled database. IDs are host-assigned,
 //! not content hashes. Versioned conversation snapshots are available separately;
 //! the knowledge graph has no persistence adapter.
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
+
 mod conversation;
 mod graph;
 mod model;
+mod view;
 pub use conversation::*;
 pub use graph::*;
 pub use model::*;
-/// Versioned current-state snapshots and a single-writer Unix file adapter.
+pub use view::*;
+/// Versioned snapshots; file APIs require `std` and replacement requires Unix.
 pub mod snapshot;

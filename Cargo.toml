@@ -5,8 +5,12 @@ edition = "2021"
 publish = false
 description = "Attributable contributions, evidence, and revisable judgments"
 
+[features]
+default = ["std"]
+std = ["tracing/std"]
+
 [dependencies]
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 tracing-mock = "=0.1.0-beta.3"

@@ -1,6 +1,10 @@
 use crate::model::{fields, text};
 use crate::*;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    vec,
+    vec::Vec,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inserted {

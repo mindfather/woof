@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
-use std::fmt;
+use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+use core::fmt;
 
 /// A structural or graph operation failure. No operation mutates on failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl fmt::Display for Error {
         write!(f, "{self:?}")
     }
 }
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 macro_rules! id {
     ($name:ident) => {
