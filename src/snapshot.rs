@@ -1,6 +1,9 @@
 //! Bounded current-state snapshots for trusted, single-writer storage.
 use crate::conversation::{Message, MessageChangeKind, MessageChangeReceipt, MessageData};
-use crate::{ActorId, Conversation, ConversationId, Error, MessageId};
+use crate::{
+    ActorId, Conversation, ConversationId, ConversationStore, Error, MessageId, MessageStateRead,
+    VecMessageStore,
+};
 use alloc::{borrow::ToOwned, collections::BTreeMap, vec::Vec};
 use core::fmt;
 #[cfg(feature = "std")]
@@ -101,8 +104,8 @@ impl Encoder {
     }
 }
 /// Encodes only current bodies and tombstones; no previous body or command payload.
-pub fn encode_snapshot(
-    conversation: &Conversation,
+pub fn encode_snapshot<S: ConversationStore>(
+    conversation: &Conversation<S>,
     limits: SnapshotLimits,
 ) -> Result<Vec<u8>, SnapshotError> {
     tracing::debug_span!("woof.snapshot_encode").in_scope(|| {
@@ -111,7 +114,10 @@ pub fn encode_snapshot(
         result
     })
 }
-fn encode(c: &Conversation, limits: SnapshotLimits) -> Result<Vec<u8>, SnapshotError> {
+fn encode<S: ConversationStore>(
+    c: &Conversation<S>,
+    limits: SnapshotLimits,
+) -> Result<Vec<u8>, SnapshotError> {
     let limits = limits.validate()?;
     if c.len() > limits.max_messages {
         return Err(SnapshotError::LimitExceeded);
@@ -123,25 +129,26 @@ fn encode(c: &Conversation, limits: SnapshotLimits) -> Result<Vec<u8>, SnapshotE
     e.put(MAGIC)?;
     e.string(c.id().as_str())?;
     e.put(&(c.len() as u32).to_le_bytes())?;
-    for m in &c.messages {
-        e.string(m.data.id.as_str())?;
+    for row in c.messages() {
+        let m = row.message_state();
+        e.string(m.id.as_str())?;
         e.string(m.author.as_str())?;
         e.put(&m.revision.to_le_bytes())?;
-        match &m.data.reply_to {
+        match m.reply_to {
             None => e.put(&[0])?,
             Some(id) => {
                 e.put(&[1])?;
                 e.string(id.as_str())?;
             }
         }
-        match &m.data.body {
+        match m.body {
             None => e.put(&[0])?,
             Some(body) => {
                 e.put(&[1])?;
                 e.string(body)?;
             }
         }
-        match &m.last_change {
+        match m.last_change {
             None => e.put(&[0])?,
             Some(receipt) => {
                 e.put(&[match receipt.kind {
@@ -281,9 +288,30 @@ fn decode(bytes: &[u8], limits: SnapshotLimits) -> Result<Conversation, Snapshot
     }
     Ok(Conversation {
         id,
-        messages,
-        positions,
+        store: VecMessageStore {
+            messages,
+            positions,
+        },
     })
+}
+/// Restore into an exclusively owned empty custom store after validating the whole
+/// snapshot. Temporary default rows are moved, not cloned, into the new backend.
+/// The bounded temporary representation may increase peak memory during conversion.
+/// This is the same trusted-storage boundary as [`decode_snapshot`].
+pub fn decode_snapshot_with_store<S: ConversationStore>(
+    bytes: &[u8],
+    limits: SnapshotLimits,
+    store: S,
+) -> Result<Conversation<S>, SnapshotError> {
+    if !store.is_empty() {
+        return Err(Error::InvalidField("nonempty_conversation_store").into());
+    }
+    let decoded = decode_snapshot(bytes, limits)?;
+    let mut result = Conversation::from_empty_store(decoded.id, store)?;
+    for message in decoded.store.messages {
+        result.store.append(message);
+    }
+    Ok(result)
 }
 /// Bounded loading, no fallback to older snapshots on corruption.
 #[cfg(feature = "std")]
@@ -312,9 +340,9 @@ pub fn load_snapshot(
 /// candidate; mutating a live Conversation followed by save is not a transaction.
 /// Does not erase old disk blocks, backups, snapshots, or process-held clones.
 #[cfg(feature = "std")]
-pub fn save_snapshot(
+pub fn save_snapshot<S: ConversationStore>(
     path: impl AsRef<Path>,
-    conversation: &Conversation,
+    conversation: &Conversation<S>,
     limits: SnapshotLimits,
 ) -> Result<(), SnapshotSaveError> {
     let bytes = encode_snapshot(conversation, limits).map_err(SnapshotSaveError::BeforeReplace)?;
@@ -486,7 +514,7 @@ mod tests {
                 for tag in 0..4 {
                     for same_actor in [false, true] {
                         let (mut c, _, _) = sample();
-                        let m = &mut c.messages[0];
+                        let m = &mut c.store.messages[0];
                         m.revision = revision;
                         m.data.body = present.then(|| "text".into());
                         m.last_change = match tag {
@@ -592,7 +620,7 @@ mod tests {
     #[test]
     fn rejects_duplicate_ids_and_forward_replies() {
         let (mut c, _, id) = sample();
-        c.messages.push(c.messages[0].clone());
+        c.store.messages.push(c.store.messages[0].clone());
         assert!(matches!(
             decode_snapshot(
                 &encode_snapshot(&c, SnapshotLimits::default()).unwrap(),
@@ -600,8 +628,8 @@ mod tests {
             ),
             Err(SnapshotError::InvalidFormat("duplicate_id"))
         ));
-        c.messages.pop();
-        c.messages[0].data.reply_to = Some(id);
+        c.store.messages.pop();
+        c.store.messages[0].data.reply_to = Some(id);
         assert!(matches!(
             decode_snapshot(
                 &encode_snapshot(&c, SnapshotLimits::default()).unwrap(),

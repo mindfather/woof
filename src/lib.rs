@@ -14,11 +14,15 @@ mod contribution_view;
 mod conversation;
 mod graph;
 mod model;
+mod read;
+mod sorted_graph;
 mod view;
 pub use contribution_view::*;
 pub use conversation::*;
 pub use graph::*;
 pub use model::*;
+pub use read::*;
+pub use sorted_graph::*;
 pub use view::*;
 /// Versioned snapshots; file APIs require `std` and replacement requires Unix.
 pub mod snapshot;

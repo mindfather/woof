@@ -24,39 +24,127 @@ pub struct Traversal {
     pub unresolved: Vec<RecordId>,
     pub truncated: bool,
 }
+/// Physical in-memory storage used by the shared graph transition engine.
+///
+/// Implementations are trusted: reads must be stable, complete and ID-sorted,
+/// `len` must agree with iteration, and insertion must preserve every semantic
+/// field exactly without replacing an existing ID. No independently mutable
+/// aliases may exist while the engine owns the store. Commit is infallible;
+/// allocator failure/panic recovery and external I/O transactions are not covered.
+pub trait GraphStore: GraphRead {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Called once after all validation, and only for a previously absent ID.
+    fn insert_validated(&mut self, record: Record);
+}
+
+/// Default ordered-map storage, retaining the owned model records.
+#[derive(Clone, Debug, Default)]
+pub struct BTreeGraphStore {
+    records: BTreeMap<RecordId, Record>,
+}
+impl GraphRead for BTreeGraphStore {
+    type Contribution<'a> = &'a Contribution;
+    fn get_record(&self, id: &RecordId) -> Option<RecordView<'_, Self::Contribution<'_>>> {
+        self.records.get(id).map(Record::record_view)
+    }
+    fn record_views(&self) -> impl Iterator<Item = RecordView<'_, Self::Contribution<'_>>> {
+        self.records.values().map(Record::record_view)
+    }
+}
+impl GraphStore for BTreeGraphStore {
+    fn len(&self) -> usize {
+        self.records.len()
+    }
+    fn insert_validated(&mut self, record: Record) {
+        self.records.entry(record.id().clone()).or_insert(record);
+    }
+}
+
 /// One host-controlled visibility partition. All read methods expose everything
 /// in this graph. Hosts MUST restrict access or use separate graphs; this is not
 /// an ACL implementation. IDs are caller-assigned and immutable once inserted.
-#[derive(Clone, Debug, Default)]
-pub struct Graph {
-    records: BTreeMap<RecordId, Record>,
+/// Validation and lifecycle policy are shared across all storage implementations.
+#[derive(Clone, Debug)]
+pub struct Graph<S = BTreeGraphStore> {
+    store: S,
+}
+impl Default for Graph {
+    fn default() -> Self {
+        Self {
+            store: BTreeGraphStore::default(),
+        }
+    }
 }
 impl Graph {
     pub fn new() -> Self {
         Self::default()
     }
-    pub fn len(&self) -> usize {
-        self.records.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.records.is_empty()
-    }
     pub fn get(&self, id: &RecordId) -> Option<&Record> {
-        self.records.get(id)
+        self.store.records.get(id)
     }
     pub fn records(&self) -> impl Iterator<Item = &Record> {
-        self.records.values()
+        self.store.records.values()
+    }
+    pub fn changes_to<'a>(&'a self, target: &RecordId) -> Vec<&'a Change> {
+        self.records()
+            .filter_map(|r| match r {
+                Record::Change(c) if &c.data().target == target => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+    pub fn replacements<'a>(&'a self, target: &RecordId) -> Vec<&'a RecordId> {
+        self.changes_to(target)
+            .into_iter()
+            .filter_map(|c| match &c.data().kind {
+                ChangeKind::Supersede { replacement } => Some(replacement),
+                _ => None,
+            })
+            .collect()
+    }
+}
+impl<S: GraphRead> GraphRead for Graph<S> {
+    type Contribution<'a>
+        = S::Contribution<'a>
+    where
+        S: 'a;
+    fn get_record(&self, id: &RecordId) -> Option<RecordView<'_, Self::Contribution<'_>>> {
+        self.store.get_record(id)
+    }
+    fn record_views(&self) -> impl Iterator<Item = RecordView<'_, Self::Contribution<'_>>> {
+        self.store.record_views()
+    }
+}
+impl<S: GraphStore> Graph<S> {
+    /// Accept only an empty store. Populated state is not an authenticated import.
+    pub fn from_empty_store(store: S) -> Result<Self, Error> {
+        if store.len() != 0 || store.record_views().next().is_some() {
+            return Err(Error::InvalidField("graph_store_not_empty"));
+        }
+        Ok(Self { store })
+    }
+    pub fn into_store(self) -> S {
+        self.store
+    }
+    pub fn len(&self) -> usize {
+        self.store.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.store.is_empty()
     }
 
     fn insert(&mut self, record: Record) -> Result<Inserted, Error> {
-        if let Some(existing) = self.records.get(record.id()) {
-            return if existing == &record {
+        if let Some(existing) = self.get_record(record.id()) {
+            return if existing.semantically_eq(&record) {
                 Ok(Inserted::AlreadyPresent)
             } else {
                 Err(Error::IdConflict)
             };
         }
-        self.records.insert(record.id().clone(), record);
+        self.store.insert_validated(record);
         Ok(Inserted::New)
     }
     pub fn add_artifact(
@@ -143,37 +231,40 @@ impl Graph {
             draft: draft.clone(),
             author: principal.actor().clone(),
         });
-        if let Some(existing) = self.get(&draft.id) {
-            return if existing == &candidate {
+        if let Some(existing) = self.get_record(&draft.id) {
+            return if existing.semantically_eq(&candidate) {
                 Ok(Inserted::AlreadyPresent)
             } else {
                 Err(Error::IdConflict)
             };
         }
-        let prior = match self.get(&draft.target) {
-            Some(Record::Contribution(c)) => c,
+        let prior = match self.get_record(&draft.target) {
+            Some(RecordView::Contribution(c)) => c,
             Some(_) => return Err(Error::WrongTargetType),
             None => return Err(Error::MissingTarget),
         };
-        if prior.author() != principal.actor() {
+        if prior.contribution_view().author != principal.actor().as_str() {
             return Err(Error::UnauthorizedChange);
         }
         if let ChangeKind::Supersede { replacement } = &draft.kind {
-            let next = match self.get(replacement) {
-                Some(Record::Contribution(c)) => c,
+            let next = match self.get_record(replacement) {
+                Some(RecordView::Contribution(c)) => c,
                 Some(_) => return Err(Error::WrongTargetType),
                 None => return Err(Error::MissingTarget),
             };
-            if next.author() != principal.actor() {
+            if next.contribution_view().author != principal.actor().as_str() {
                 return Err(Error::UnauthorizedChange);
             }
-            if replacement == &draft.target || next.data().subject != prior.data().subject {
+            if replacement == &draft.target
+                || next.contribution_view().subject != prior.contribution_view().subject
+            {
                 return Err(Error::InvalidReplacement);
             }
             if self.supersession_reaches(replacement, &draft.target) {
                 return Err(Error::SupersessionCycle);
             }
         }
+        drop(prior);
         self.insert(candidate)
     }
     fn supersession_reaches(&self, start: &RecordId, target: &RecordId) -> bool {
@@ -186,29 +277,32 @@ impl Graph {
             if !seen.insert(id.clone()) {
                 continue;
             }
-            pending.extend(self.replacements(&id).into_iter().cloned());
+            pending.extend(self.replacement_ids(&id));
         }
         false
     }
-    pub fn contributions_about<'a>(&'a self, target: &RecordId) -> Vec<&'a Contribution> {
-        self.records
-            .values()
+    pub fn contributions_about<'a>(&'a self, target: &RecordId) -> Vec<S::Contribution<'a>> {
+        self.record_views()
             .filter_map(|r| match r {
-                Record::Contribution(c) if &c.data().subject == target => Some(c),
+                RecordView::Contribution(c) if c.contribution_view().subject == target.as_str() => {
+                    Some(c)
+                }
                 _ => None,
             })
             .collect()
     }
-    /// Statements asserting a given relation to the target (e.g. Challenges).
-    pub fn related<'a>(&'a self, target: &RecordId, relation: &Relation) -> Vec<&'a Contribution> {
-        self.records
-            .values()
+    /// Statements asserting a given relation, preserving record ID order.
+    pub fn related<'a>(
+        &'a self,
+        target: &RecordId,
+        relation: &Relation,
+    ) -> Vec<S::Contribution<'a>> {
+        self.record_views()
             .filter_map(|r| match r {
-                Record::Contribution(c)
-                    if c.data()
-                        .links
-                        .iter()
-                        .any(|l| &l.target == target && &l.relation == relation) =>
+                RecordView::Contribution(c)
+                    if c.links().any(|l| {
+                        l.target == target.as_str() && relation_matches(l.relation, relation)
+                    }) =>
                 {
                     Some(c)
                 }
@@ -216,37 +310,38 @@ impl Graph {
             })
             .collect()
     }
-    pub fn changes_to<'a>(&'a self, target: &RecordId) -> Vec<&'a Change> {
-        self.records
-            .values()
+    pub fn change_views<'a>(&'a self, target: &RecordId) -> Vec<ChangeView<'a>> {
+        self.record_views()
             .filter_map(|r| match r {
-                Record::Change(c) if &c.data().target == target => Some(c),
+                RecordView::Change(c) if c.target == target.as_str() => Some(c),
                 _ => None,
             })
             .collect()
     }
-    pub fn replacements<'a>(&'a self, target: &RecordId) -> Vec<&'a RecordId> {
-        self.changes_to(target)
+    pub fn replacement_ids(&self, target: &RecordId) -> Vec<RecordId> {
+        self.change_views(target)
             .into_iter()
-            .filter_map(|c| match &c.data().kind {
-                ChangeKind::Supersede { replacement } => Some(replacement),
+            .filter_map(|c| match c.kind {
+                ChangeKindView::Supersede { replacement } => {
+                    Some(RecordId::new(replacement).expect("trusted backend ID"))
+                }
                 _ => None,
             })
             .collect()
     }
     /// Structural lifecycle only; Active is NOT an endorsement or truth judgment.
     pub fn status(&self, target: &RecordId) -> Result<Status, Error> {
-        match self.get(target) {
-            Some(Record::Contribution(_)) => {}
+        match self.get_record(target) {
+            Some(RecordView::Contribution(_)) => {}
             Some(_) => return Err(Error::WrongTargetType),
             None => return Err(Error::MissingTarget),
         }
         let mut withdrawn = false;
         let mut superseded = false;
-        for c in self.changes_to(target) {
-            match c.data().kind {
-                ChangeKind::Withdraw => withdrawn = true,
-                ChangeKind::Supersede { .. } => superseded = true,
+        for c in self.change_views(target) {
+            match c.kind {
+                ChangeKindView::Withdraw => withdrawn = true,
+                ChangeKindView::Supersede { .. } => superseded = true,
             }
         }
         Ok(match (withdrawn, superseded) {
@@ -257,11 +352,9 @@ impl Graph {
         })
     }
     pub fn unresolved(&self) -> BTreeSet<RecordId> {
-        self.records
-            .values()
-            .flat_map(Record::references)
-            .filter(|id| !self.records.contains_key(*id))
-            .cloned()
+        self.record_views()
+            .flat_map(|record| record.reference_ids())
+            .filter(|id| self.get_record(id).is_none())
             .collect()
     }
     /// Breadth-first outgoing-reference traversal. The node budget includes
@@ -309,11 +402,11 @@ impl Graph {
                 result.truncated = true;
                 break;
             }
-            match self.get(&id) {
+            match self.get_record(&id) {
                 None => result.unresolved.push(id),
                 Some(record) => {
                     result.visited.push(id);
-                    for next in record.references() {
+                    for next in record.reference_strs() {
                         if discovered.contains(next) {
                             continue;
                         }
@@ -326,8 +419,9 @@ impl Graph {
                             result.truncated = true;
                             continue;
                         }
+                        let next = RecordId::new(next).expect("trusted backend ID");
                         discovered.insert(next.clone());
-                        queue.push_back((next.clone(), depth + 1));
+                        queue.push_back((next, depth + 1));
                     }
                 }
             }
@@ -359,5 +453,18 @@ pub(crate) fn error_code(error: &Error) -> &'static str {
         Error::RevisionConflict => "revision_conflict",
         Error::RevisionExhausted => "revision_exhausted",
         Error::MessageRemoved => "message_removed",
+    }
+}
+
+fn relation_matches(view: RelationView<'_>, owned: &Relation) -> bool {
+    match (view, owned) {
+        (RelationView::Cites, Relation::Cites)
+        | (RelationView::Supports, Relation::Supports)
+        | (RelationView::Challenges, Relation::Challenges)
+        | (RelationView::RespondsTo, Relation::RespondsTo)
+        | (RelationView::DerivedFrom, Relation::DerivedFrom)
+        | (RelationView::EvaluatedUnder, Relation::EvaluatedUnder) => true,
+        (RelationView::Custom(a), Relation::Custom(b)) => a == b.as_str(),
+        _ => false,
     }
 }

@@ -380,8 +380,8 @@ impl ContributionRead for DraftRead<'_> {
 }
 /// Validate recognized schemas before Graph insertion; unknown application schemas
 /// remain opaque. Reference resolution is separate and never a truth judgment.
-pub fn contribute_checked(
-    graph: &mut crate::Graph,
+pub fn contribute_checked<S: crate::GraphStore>(
+    graph: &mut crate::Graph<S>,
     principal: &impl crate::AuthenticatedPrincipal,
     draft: ContributionDraft,
 ) -> Result<crate::Inserted, SchemaError> {

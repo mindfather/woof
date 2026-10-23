@@ -47,6 +47,11 @@ macro_rules! id {
                 &self.0
             }
         }
+        impl core::borrow::Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                self.as_str()
+            }
+        }
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str(&self.0)
@@ -84,6 +89,11 @@ pub struct Artifact {
     pub(crate) submitted_by: ActorId,
 }
 impl Artifact {
+    /// Consume accepted state for a custom storage representation without cloning.
+    /// This is not a constructor or an authenticated import operation.
+    pub fn into_parts(self) -> (ArtifactDraft, ActorId) {
+        (self.draft, self.submitted_by)
+    }
     pub fn data(&self) -> &ArtifactDraft {
         &self.draft
     }
@@ -158,6 +168,11 @@ pub struct Contribution {
     pub(crate) author: ActorId,
 }
 impl Contribution {
+    /// Consume accepted state for a custom storage representation without cloning.
+    /// This is not a constructor or an authenticated import operation.
+    pub fn into_parts(self) -> (ContributionDraft, ActorId) {
+        (self.draft, self.author)
+    }
     pub fn data(&self) -> &ContributionDraft {
         &self.draft
     }
@@ -183,6 +198,11 @@ pub struct Change {
     pub(crate) author: ActorId,
 }
 impl Change {
+    /// Consume accepted state for a custom storage representation without cloning.
+    /// This is not a constructor or an authenticated import operation.
+    pub fn into_parts(self) -> (ChangeDraft, ActorId) {
+        (self.draft, self.author)
+    }
     pub fn data(&self) -> &ChangeDraft {
         &self.draft
     }

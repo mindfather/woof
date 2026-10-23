@@ -116,3 +116,19 @@ impl ContributionRead for Contribution {
         })
     }
 }
+
+/// Borrowed handles preserve the underlying reader's projection and laws.
+impl<T: ContributionRead + ?Sized> ContributionRead for &T {
+    fn contribution_view(&self) -> ContributionView<'_> {
+        (**self).contribution_view()
+    }
+    fn context_fields(&self) -> impl Iterator<Item = (&str, &str)> {
+        (**self).context_fields()
+    }
+    fn payload_fields(&self) -> impl Iterator<Item = (&str, &str)> {
+        (**self).payload_fields()
+    }
+    fn links(&self) -> impl Iterator<Item = LinkView<'_>> {
+        (**self).links()
+    }
+}

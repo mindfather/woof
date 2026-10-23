@@ -41,18 +41,18 @@ impl AuthenticatedPrincipal for Session {
 fn mid(id: usize) -> MessageId {
     MessageId::new(format!("message:{id}")).unwrap()
 }
-fn check(model: &Model, actual: &Conversation) {
+fn check<S: ConversationStore>(model: &Model, actual: &Conversation<S>) {
     assert_eq!(actual.len(), model.order.len());
     assert_eq!(actual.is_empty(), model.order.is_empty());
     for id in 0..4 {
         match model.slots.get(id).copied().flatten() {
             None => assert!(actual.get(&mid(id)).is_none()),
             Some(value) => {
-                let message = actual.get(&mid(id)).unwrap();
-                assert_eq!(message.data().id, mid(id));
-                assert_eq!(message.author().as_str(), format!("actor:{}", value.actor));
-                assert_eq!(message.data().body, Some(format!("body{}", value.body)));
-                assert_eq!(message.data().reply_to, value.parent.map(mid));
+                let message = actual.get(&mid(id)).unwrap().message_state();
+                assert_eq!(message.id, &mid(id));
+                assert_eq!(message.author.as_str(), format!("actor:{}", value.actor));
+                assert_eq!(message.body, Some(format!("body{}", value.body).as_str()));
+                assert_eq!(message.reply_to, value.parent.map(mid).as_ref());
                 if let Some(parent) = value.parent {
                     assert!(
                         model.order.iter().position(|&x| x == parent).unwrap()
@@ -65,18 +65,18 @@ fn check(model: &Model, actual: &Conversation) {
     for cursor in [None, Some(0), Some(1), Some(2), Some(3)] {
         for limit in 1..=4 {
             let cursor_id = cursor.map(mid);
-            let page = actual.messages_after(cursor_id.as_ref(), limit);
+            let page = actual.page_after(cursor_id.as_ref(), limit);
             let offset = match cursor {
                 None => Some(0),
                 Some(id) => model.order.iter().position(|&x| x == id).map(|n| n + 1),
             };
-            let backward = actual.messages_before(cursor_id.as_ref(), limit);
+            let backward = actual.page_before(cursor_id.as_ref(), limit);
             let endpoint = match cursor {
                 None => Some(model.order.len()),
                 Some(id) => model.order.iter().position(|&x| x == id),
             };
             match endpoint {
-                None => assert_eq!(backward, Err(Error::MissingTarget)),
+                None => assert!(matches!(backward, Err(Error::MissingTarget))),
                 Some(end) => {
                     let page = backward.unwrap();
                     // Independent iterator oracle: take the prefix, reverse, bound,
@@ -93,8 +93,7 @@ fn check(model: &Model, actual: &Conversation) {
                     expected.reverse();
                     assert_eq!(
                         page.messages
-                            .iter()
-                            .map(|m| m.data().id.clone())
+                            .map(|m| m.message_state().id.clone())
                             .collect::<Vec<_>>(),
                         expected
                     );
@@ -102,7 +101,7 @@ fn check(model: &Model, actual: &Conversation) {
                 }
             }
             match offset {
-                None => assert_eq!(page, Err(Error::MissingTarget)),
+                None => assert!(matches!(page, Err(Error::MissingTarget))),
                 Some(offset) => {
                     let page = page.unwrap();
                     let expected: Vec<_> = model
@@ -115,8 +114,7 @@ fn check(model: &Model, actual: &Conversation) {
                         .collect();
                     assert_eq!(
                         page.messages
-                            .iter()
-                            .map(|m| m.data().id.clone())
+                            .map(|m| m.message_state().id.clone())
                             .collect::<Vec<_>>(),
                         expected
                     );
@@ -126,10 +124,13 @@ fn check(model: &Model, actual: &Conversation) {
         }
     }
 }
-#[test]
-fn exhaust_all_finite_conversation_histories() {
+fn exhaust<S: ConversationStore + Default + Clone>() {
     let model = Model::default();
-    let actual = Conversation::new(ConversationId::new("conversation:test").unwrap());
+    let actual = Conversation::from_empty_store(
+        ConversationId::new("conversation:test").unwrap(),
+        S::default(),
+    )
+    .unwrap();
     let mut seen = BTreeSet::from([model.clone()]);
     let mut pending = VecDeque::from([(model, actual)]);
     let mut transitions = 0;
@@ -181,4 +182,13 @@ fn exhaust_all_finite_conversation_histories() {
     // Counts also derive from all ordered subsets: 1 + 3*4 + 6*4^2*2 + 6*4^3*6.
     assert_eq!(seen.len(), 2509);
     assert_eq!(transitions, 150540);
+}
+
+#[test]
+fn exhaust_default_store() {
+    exhaust::<VecMessageStore>();
+}
+#[test]
+fn exhaust_compact_store() {
+    exhaust::<CompactMessageStore>();
 }

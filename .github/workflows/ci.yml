@@ -27,12 +27,19 @@ jobs:
       - run: cargo +stable run --locked --example message_views
       - run: cargo +stable run --locked --example contribution_views
       - run: cargo +stable run --locked --example epistemic
+      - run: cargo +stable run --locked --example graph_reads
+      - run: cargo +stable run --locked --example alternate_graph
       - name: Host tests without the std feature
         run: |
           cargo +stable check --locked --all-targets --no-default-features
           cargo +stable clippy --locked --all-targets --no-default-features -- -D warnings
           cargo +stable test --locked --release --all-targets --no-default-features
           cargo +stable test --locked --doc --no-default-features
+          cargo +stable run --locked --example automugen --no-default-features
+          cargo +stable run --locked --example ableton --no-default-features
+          cargo +stable run --locked --example conversation --no-default-features
+          cargo +stable run --locked --example graph_reads --no-default-features
+          cargo +stable run --locked --example alternate_graph --no-default-features
           cargo +stable run --locked --example message_views --no-default-features
           cargo +stable run --locked --example contribution_views --no-default-features
           cargo +stable run --locked --example epistemic --no-default-features

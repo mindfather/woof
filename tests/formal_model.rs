@@ -31,17 +31,80 @@ fn contribution(n: usize, subject: usize, variant: usize) -> ContributionDraft {
         discussion: None,
     }
 }
-fn snapshot(g: &Graph) -> Vec<Record> {
-    g.records().cloned().collect()
+// Owned test-only semantic snapshots retain every observable field, independent
+// of the backing representation. Debug is used only for scalar projection types
+// with derived, deterministic Debug, never for an implementation's storage.
+#[derive(Debug, PartialEq, Eq)]
+struct RecordSnapshot {
+    metadata: String,
+    context: Vec<(String, String)>,
+    payload: Vec<(String, String)>,
+    links: Vec<(String, String)>,
+}
+fn snapshot(g: &impl GraphRead) -> Vec<RecordSnapshot> {
+    g.record_views()
+        .map(|record| match record {
+            RecordView::Artifact(a) => RecordSnapshot {
+                metadata: format!("artifact:{a:?}"),
+                context: vec![],
+                payload: vec![],
+                links: vec![],
+            },
+            RecordView::Change(c) => RecordSnapshot {
+                metadata: format!("change:{c:?}"),
+                context: vec![],
+                payload: vec![],
+                links: vec![],
+            },
+            RecordView::Contribution(c) => RecordSnapshot {
+                metadata: format!("contribution:{:?}", c.contribution_view()),
+                context: c
+                    .context_fields()
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect(),
+                payload: c
+                    .payload_fields()
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect(),
+                links: c
+                    .links()
+                    .map(|l| (format!("{:?}", l.relation), l.target.to_owned()))
+                    .collect(),
+            },
+        })
+        .collect()
+}
+fn assert_contribution(c: &impl ContributionRead, expected: ContributionDraft, author: usize) {
+    let view = c.contribution_view();
+    assert_eq!(view.id, expected.id.as_str());
+    assert_eq!(view.author, principal(author).actor().as_str());
+    assert_eq!(view.subject, expected.subject.as_str());
+    assert_eq!(view.kind, expected.kind);
+    assert_eq!(view.schema, expected.schema.as_str());
+    assert_eq!(view.context_id, expected.context.id.as_str());
+    assert_eq!(view.rationale, expected.rationale);
+    assert_eq!(view.discussion, None);
+    assert!(c.context_fields().eq(expected
+        .context
+        .conditions
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))));
+    assert!(c.payload_fields().eq(expected
+        .payload
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))));
+    assert!(c.links().eq(expected.links.iter().map(|l| LinkView {
+        relation: (&l.relation).into(),
+        target: l.target.as_str()
+    })));
 }
 
-#[test]
-fn exhaustive_immutable_insertion_refinement() {
+fn insertion_refinement<S: GraphStore + Default + Clone>() {
     // Each of three IDs is absent or binds one of four (author, payload) pairs.
     type State = [Option<(usize, usize)>; 3];
     let empty: State = [None; 3];
     let mut seen = BTreeSet::from([empty]);
-    let mut pending = VecDeque::from([(empty, Graph::new())]);
+    let mut pending = VecDeque::from([(empty, Graph::from_empty_store(S::default()).unwrap())]);
     let mut transitions = 0;
     while let Some((state, graph)) = pending.pop_front() {
         for n in 0..3 {
@@ -68,11 +131,12 @@ fn exhaustive_immutable_insertion_refinement() {
                     assert_eq!(next.len(), new_state.iter().flatten().count());
                     for (i, entry) in new_state.iter().enumerate() {
                         if let Some((actor, payload)) = entry {
-                            let Some(Record::Contribution(c)) = next.get(&id("claim", i)) else {
+                            let Some(RecordView::Contribution(c)) =
+                                next.get_record(&id("claim", i))
+                            else {
                                 panic!("missing contribution")
                             };
-                            assert_eq!(c.author(), principal(*actor).actor());
-                            assert_eq!(c.data(), &contribution(i, 0, *payload));
+                            assert_contribution(&c, contribution(i, 0, *payload), *actor);
                         }
                     }
                     if seen.insert(new_state) {
@@ -177,16 +241,20 @@ fn draft(slot: usize, action: Action) -> ChangeDraft {
             }),
     }
 }
-fn assert_projection(graph: &Graph, state: &State, authors: &[usize; 3], subjects: &[usize; 3]) {
+fn assert_projection<S: GraphStore>(
+    graph: &Graph<S>,
+    state: &State,
+    authors: &[usize; 3],
+    subjects: &[usize; 3],
+) {
     assert_eq!(graph.len(), 4 + state.iter().flatten().count());
     let reachable = closure(state);
     for n in 0..3 {
         assert!(!reachable[n][n], "supersession must be acyclic");
-        let Some(Record::Contribution(c)) = graph.get(&id("claim", n)) else {
+        let Some(RecordView::Contribution(c)) = graph.get_record(&id("claim", n)) else {
             panic!("original lost")
         };
-        assert_eq!(c.author(), principal(authors[n]).actor());
-        assert_eq!(c.data(), &contribution(n, subjects[n], 0));
+        assert_contribution(&c, contribution(n, subjects[n], 0), authors[n]);
         let mut withdrawn = false;
         let mut replacements = Vec::new();
         for a in state.iter().flatten().filter(|a| a.target == n) {
@@ -204,28 +272,32 @@ fn assert_projection(graph: &Graph, state: &State, authors: &[usize; 3], subject
             (true, false) => Status::WithdrawnAndSuperseded,
         };
         assert_eq!(graph.status(&id("claim", n)), Ok(expected));
-        assert_eq!(
-            graph
-                .replacements(&id("claim", n))
-                .into_iter()
-                .cloned()
-                .collect::<Vec<_>>(),
-            replacements
-        );
+        assert_eq!(graph.replacement_ids(&id("claim", n)), replacements);
     }
     for (slot, a) in state.iter().enumerate() {
         if let Some(a) = a {
-            let Some(Record::Change(c)) = graph.get(&id("change", slot)) else {
+            let Some(RecordView::Change(c)) = graph.get_record(&id("change", slot)) else {
                 panic!("change lost")
             };
-            assert_eq!(c.data(), &draft(slot, *a));
-            assert_eq!(c.author(), principal(a.actor).actor());
+            let expected = draft(slot, *a);
+            assert_eq!(c.id, expected.id.as_str());
+            assert_eq!(c.target, expected.target.as_str());
+            assert_eq!(c.reason, expected.reason);
+            assert_eq!(c.author, principal(a.actor).actor().as_str());
+            assert_eq!(
+                c.kind,
+                match &expected.kind {
+                    ChangeKind::Withdraw => ChangeKindView::Withdraw,
+                    ChangeKind::Supersede { replacement } => ChangeKindView::Supersede {
+                        replacement: replacement.as_str()
+                    },
+                }
+            );
         }
     }
 }
 
-#[test]
-fn exhaustive_change_transition_refinement() {
+fn change_refinement<S: GraphStore + Default + Clone>() {
     // Normalize claim 0 to actor/subject 0. The remaining 16 configurations cover
     // every equality pattern of three claims over two actors and two subjects.
     let mut states = 0;
@@ -237,7 +309,7 @@ fn exhaustive_change_transition_refinement() {
     for config in 0..16 {
         let authors = [0, config & 1, (config >> 1) & 1];
         let subjects = [0, (config >> 2) & 1, (config >> 3) & 1];
-        let mut base = Graph::new();
+        let mut base = Graph::from_empty_store(S::default()).unwrap();
         base.add_artifact(
             &principal(0),
             ArtifactDraft {
@@ -331,4 +403,21 @@ fn exhaustive_change_transition_refinement() {
     assert!(concurrent, "concurrent alternatives must be reachable");
     assert!(combined_status, "withdrawn+superseded must be reachable");
     println!("change model: {states} states, {transitions} transitions, {cycle_rejections} cycle rejections");
+}
+
+#[test]
+fn exhaustive_immutable_insertion_refinement() {
+    insertion_refinement::<BTreeGraphStore>();
+}
+#[test]
+fn exhaustive_sorted_insertion_refinement() {
+    insertion_refinement::<SortedGraphStore>();
+}
+#[test]
+fn exhaustive_change_transition_refinement() {
+    change_refinement::<BTreeGraphStore>();
+}
+#[test]
+fn exhaustive_sorted_change_transition_refinement() {
+    change_refinement::<SortedGraphStore>();
 }

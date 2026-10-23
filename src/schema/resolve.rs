@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Graph, Record};
+use crate::{GraphRead, RecordView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpectedTarget {
@@ -32,20 +32,24 @@ pub struct ReferenceDiagnostic {
 
 /// Resolve an exact immutable anchor without consulting lifecycle or following revisions.
 /// Presence is structural only; withdrawn records remain addressable.
-pub fn resolve_anchor(graph: &Graph, anchor: &Anchor) -> Resolution {
+pub fn resolve_anchor(graph: &(impl GraphRead + ?Sized), anchor: &Anchor) -> Resolution {
     resolve(graph, anchor, ExpectedTarget::Any)
 }
-fn resolve(graph: &Graph, anchor: &Anchor, expected: ExpectedTarget) -> Resolution {
-    let Some(record) = graph.get(&anchor.record) else {
+fn resolve(
+    graph: &(impl GraphRead + ?Sized),
+    anchor: &Anchor,
+    expected: ExpectedTarget,
+) -> Resolution {
+    let Some(record) = graph.get_record(&anchor.record) else {
         return Resolution::MissingRecord;
     };
     if anchor.part.is_none() && expected == ExpectedTarget::Any {
         return Resolution::Present;
     }
-    let Record::Contribution(c) = record else {
+    let RecordView::Contribution(c) = record else {
         return Resolution::WrongRecordKind;
     };
-    let body = match decode(c) {
+    let body = match decode(&c) {
         Ok(body) => body,
         Err(SchemaError::UnknownSchema) => return Resolution::UnsupportedSchema,
         Err(_) => return Resolution::MalformedSchema,
@@ -225,7 +229,7 @@ impl Schema {
 /// Bounded direct-reference diagnostics. No graph traversal, inference, or truth aggregation.
 /// Unknown domains are valid whole-record targets but cannot expose named parts.
 pub fn resolve_references(
-    graph: &Graph,
+    graph: &(impl GraphRead + ?Sized),
     schema: &Schema,
 ) -> Result<Vec<ReferenceDiagnostic>, SchemaError> {
     tracing::debug_span!("woof.schema_resolve").in_scope(|| {

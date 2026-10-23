@@ -2,7 +2,7 @@
 //! Every outgoing operation at that boundary is checked, but revision-four states
 //! are not expanded. This is a bounded model, not an unbounded proof.
 use std::collections::{BTreeSet, VecDeque};
-use woof::snapshot::{decode_snapshot, encode_snapshot, SnapshotLimits};
+use woof::snapshot::{decode_snapshot_with_store, encode_snapshot, SnapshotLimits};
 use woof::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Op {
@@ -77,27 +77,38 @@ fn id(n: u8) -> MessageId {
 fn body(n: u8) -> String {
     format!("body{n}")
 }
-fn check(m: &Model, c: &Conversation) {
-    let message = c.get(&id(0)).unwrap();
-    assert_eq!(message.data().body, m.body.map(body));
-    assert_eq!(message.revision(), m.revision);
-    assert_eq!(message.author().as_str(), "actor:0");
-    assert_eq!(message.data().reply_to, None);
+fn check<S: ConversationStore + Clone>(m: &Model, c: &Conversation<S>) {
+    let message = c.get(&id(0)).unwrap().message_state();
+    assert_eq!(message.body, m.body.map(body).as_deref());
+    assert_eq!(message.revision, m.revision);
+    assert_eq!(message.author.as_str(), "actor:0");
+    assert_eq!(message.reply_to, None);
     assert_eq!(c.len(), 2);
-    assert_eq!(c.get(&id(1)).unwrap().data().reply_to, Some(id(0)));
     assert_eq!(
-        c.messages_before(Some(&id(1)), 1).unwrap().messages[0]
-            .data()
-            .id,
-        id(0)
+        c.get(&id(1)).unwrap().message_state().reply_to,
+        Some(&id(0))
     );
     assert_eq!(
-        c.messages_after(Some(&id(0)), 1).unwrap().messages[0]
-            .data()
+        c.page_before(Some(&id(1)), 1)
+            .unwrap()
+            .messages
+            .next()
+            .unwrap()
+            .message_state()
             .id,
-        id(1)
+        &id(0)
     );
-    assert_eq!(c.messages_before(None, 2).unwrap().messages.len(), 2);
+    assert_eq!(
+        c.page_after(Some(&id(0)), 1)
+            .unwrap()
+            .messages
+            .next()
+            .unwrap()
+            .message_state()
+            .id,
+        &id(1)
+    );
+    assert_eq!(c.page_before(None, 2).unwrap().messages.len(), 2);
     // Neither original nor current-body append retries may resurrect or alter a
     // mutated record, even if its current text happens to equal the initial text.
     for n in 0..2 {
@@ -118,17 +129,23 @@ fn check(m: &Model, c: &Conversation) {
             ),
             expected
         );
-        assert_eq!(clone.get(&id(0)), c.get(&id(0)));
+        assert_eq!(
+            clone.get(&id(0)).unwrap().message_view(),
+            c.get(&id(0)).unwrap().message_view()
+        );
     }
 }
-#[test]
-fn exhaust_bounded_message_lifecycle() {
+fn exhaust<S: ConversationStore + Default + Clone>() {
     let model = Model {
         body: Some(0),
         revision: 0,
         last: None,
     };
-    let mut actual = Conversation::new(ConversationId::new("conversation:model").unwrap());
+    let mut actual = Conversation::from_empty_store(
+        ConversationId::new("conversation:model").unwrap(),
+        S::default(),
+    )
+    .unwrap();
     actual
         .append(
             &actor(0, false),
@@ -164,7 +181,12 @@ fn exhaust_bounded_message_lifecycle() {
                         let mut next = model.clone();
                         let result = next.step(a, allowed, expected, op);
                         let encoded = encode_snapshot(&actual, SnapshotLimits::default()).unwrap();
-                        let mut c = decode_snapshot(&encoded, SnapshotLimits::default()).unwrap();
+                        let mut c = decode_snapshot_with_store(
+                            &encoded,
+                            SnapshotLimits::default(),
+                            S::default(),
+                        )
+                        .unwrap();
                         assert_eq!(
                             encode_snapshot(&c, SnapshotLimits::default()).unwrap(),
                             encoded
@@ -181,8 +203,8 @@ fn exhaust_bounded_message_lifecycle() {
                         if result.is_err() {
                             rejected += 1;
                             assert_eq!(
-                                c.messages_after(None, 2).unwrap(),
-                                actual.messages_after(None, 2).unwrap()
+                                encode_snapshot(&c, SnapshotLimits::default()).unwrap(),
+                                encode_snapshot(&actual, SnapshotLimits::default()).unwrap()
                             );
                         }
                         if result == Ok(Inserted::AlreadyPresent) {
@@ -202,4 +224,13 @@ fn exhaust_bounded_message_lifecycle() {
     assert_eq!(seen.len(), 13);
     assert_eq!(transitions, 1248);
     println!("message lifecycle: {} expanded states, {transitions} attempts, {rejected} rejected, {replays} idempotent, {boundary} checked boundary exits",seen.len());
+}
+
+#[test]
+fn exhaust_default_store() {
+    exhaust::<VecMessageStore>();
+}
+#[test]
+fn exhaust_compact_store() {
+    exhaust::<CompactMessageStore>();
 }
