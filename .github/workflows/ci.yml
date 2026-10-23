@@ -26,6 +26,7 @@ jobs:
       - run: cargo +stable run --locked --example conversation
       - run: cargo +stable run --locked --example message_views
       - run: cargo +stable run --locked --example contribution_views
+      - run: cargo +stable run --locked --example epistemic
       - name: Host tests without the std feature
         run: |
           cargo +stable check --locked --all-targets --no-default-features
@@ -34,6 +35,7 @@ jobs:
           cargo +stable test --locked --doc --no-default-features
           cargo +stable run --locked --example message_views --no-default-features
           cargo +stable run --locked --example contribution_views --no-default-features
+          cargo +stable run --locked --example epistemic --no-default-features
           cargo +stable doc --locked --no-deps --no-default-features
         env:
           RUSTDOCFLAGS: -D warnings

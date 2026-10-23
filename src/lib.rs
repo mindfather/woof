@@ -22,3 +22,6 @@ pub use model::*;
 pub use view::*;
 /// Versioned snapshots; file APIs require `std` and replacement requires Unix.
 pub mod snapshot;
+
+/// Typed epistemic schemas; structure validation is not truth evaluation.
+pub mod schema;
