@@ -1,1 +1,5 @@
 /target
+/docs
+/.woof-workbench
+/crates/woof-workbench/web/node_modules
+/crates/woof-workbench/web/dist

@@ -1,7 +1,12 @@
+[workspace]
+members = [".", "crates/woof-workbench"]
+default-members = ["."]
+
 [package]
 name = "woof"
 version = "0.1.0"
 edition = "2021"
+license = "BSD-3-Clause"
 publish = false
 description = "Attributable contributions, evidence, and revisable judgments"
 

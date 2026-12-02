@@ -1,5 +1,5 @@
 //! Explicit-state refinement checks against a small independent transition system.
-//! See docs/verification.md for the finite domain and excluded properties.
+//! Exhaustive bounded transition checks over the finite domains defined below.
 use std::collections::{BTreeSet, VecDeque};
 use woof::*;
 
