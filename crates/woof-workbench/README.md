@@ -4,6 +4,8 @@ A thin local HTTP server and Svelte 5 frontend over `woof` for experimenting wit
 wrapping-commentary layouts, excerpt anchoring, structured pushback, and
 machine-readable exports.
 
+![woof-workbench three-column layout](assets/workbench.png)
+
 ## Architecture
 
 - **Single-pass read index (`src/projections/`):** Builds a borrowed

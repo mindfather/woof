@@ -46,9 +46,7 @@ pub fn populate_seed_corpus(store: &mut WorkbenchStore) -> Result<(), WorkbenchE
 
 fn seed_vocal_monitoring(store: &mut WorkbenchStore) -> Result<(), WorkbenchError> {
     let art = "artifact:vocal-monitoring-guide";
-    let body = r#"## Low-Latency Vocal Monitoring Chains in Live 12
-
-When recording vocals directly through software monitoring, singers routinely report timing drift once round-trip latency rises above roughly 9–10 ms. Hardware direct monitoring avoids converter lag altogether, but leaves the performer hearing a dry signal with no compression or ambience.
+    let body = r#"When recording vocals directly through software monitoring, singers routinely report timing drift once round-trip latency rises above roughly 9–10 ms. Hardware direct monitoring avoids converter lag altogether, but leaves the performer hearing a dry signal with no compression or ambience.
 
 ### Measured Baseline (Session 9)
 
@@ -75,7 +73,7 @@ Use the minimal low-latency strip during vocal takes whenever the interface driv
             media_type: "text/markdown".into(),
             location: Some("local://field-notes/vocal-monitoring.md".into()),
             body_markdown: body.into(),
-            source_note: Some("Synthetic R&D workshop note adapted from ADR 0009 Fixture B".into()),
+            source_note: Some("Sample workshop note (synthetic measurements)".into()),
         },
         true,
     )?;
@@ -179,7 +177,7 @@ Use the minimal low-latency strip during vocal takes whenever the interface driv
         (
             "note:newsletter-digest-2",
             "actor:samira",
-            "Producer Newsletter Blurp on Software Monitoring",
+            "Producer Newsletter Blurb on Software Monitoring",
             "Weekly tips email repeats that Live 12 vocal strips sit around 7 ms round-trip.",
         ),
         (
@@ -809,9 +807,7 @@ Use the minimal low-latency strip during vocal takes whenever the interface driv
 
 fn seed_roster_defense(store: &mut WorkbenchStore) -> Result<(), WorkbenchError> {
     let art = "artifact:roster-defense-brief";
-    let body = r#"## Character Revision B — Defensive Recovery Window Analysis
-
-In Tournament Trial 17 (100 recorded matches under engine build 0.9.4), Defensive Revision B posted a **70% win rate** against aggressive rushdown scripts. The proposed explanation is that Revision B's counter-jab reliably punishes recovery windows of at least 9 frames.
+    let body = r#"In Tournament Trial 17 (100 recorded matches under engine build 0.9.4), Defensive Revision B posted a **70% win rate** against aggressive rushdown scripts. The proposed explanation is that Revision B's counter-jab reliably punishes recovery windows of at least 9 frames.
 
 ### Scope & Caveats
 
@@ -831,7 +827,7 @@ Adopt Revision B as the default defensive sparring partner for the next balance 
             media_type: "text/markdown".into(),
             location: Some("local://automugen/revision-b-brief.md".into()),
             body_markdown: body.into(),
-            source_note: Some("Synthetic R&D workshop note adapted from ADR 0009 Fixture A".into()),
+            source_note: Some("Sample workshop note (synthetic trial data)".into()),
         },
         true,
     )?;
