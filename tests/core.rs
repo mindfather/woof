@@ -343,3 +343,28 @@ fn structured_fields_are_bounded() {
     );
     assert!(g.is_empty());
 }
+
+#[test]
+fn error_display_and_source_chains_work_in_both_feature_modes() {
+    use core::error::Error as CoreError;
+    use woof::schema::SchemaError;
+    use woof::snapshot::SnapshotError;
+
+    let kernel = Error::SupersessionCycle;
+    assert!(kernel.to_string().contains("cycle"));
+    assert!(kernel.source().is_none());
+
+    let schema_err = SchemaError::from(Error::UnauthorizedChange);
+    assert!(schema_err.to_string().contains("not authorized"));
+    assert_eq!(
+        schema_err.source().map(ToString::to_string),
+        Some(Error::UnauthorizedChange.to_string())
+    );
+
+    let snap_err = SnapshotError::from(Error::MissingTarget);
+    assert!(snap_err.to_string().contains("not found"));
+    assert_eq!(
+        snap_err.source().map(ToString::to_string),
+        Some(Error::MissingTarget.to_string())
+    );
+}

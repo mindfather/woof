@@ -234,7 +234,35 @@ impl std::fmt::Display for WorkbenchError {
     }
 }
 
-impl std::error::Error for WorkbenchError {}
+impl WorkbenchError {
+    pub fn kind_code(&self) -> &'static str {
+        match self {
+            WorkbenchError::Kernel(_) => "kernel",
+            WorkbenchError::Schema(_) => "schema",
+            WorkbenchError::Io(_) => "io",
+            WorkbenchError::Json(_) => "json",
+            WorkbenchError::InvalidRequest(_) => "invalid_request",
+            WorkbenchError::NotFound(_) => "not_found",
+            WorkbenchError::Unavailable(_) => "unavailable",
+            WorkbenchError::Internal(_) => "internal",
+        }
+    }
+}
+
+impl std::error::Error for WorkbenchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            WorkbenchError::Kernel(err) => Some(err),
+            WorkbenchError::Schema(err) => Some(err),
+            WorkbenchError::Io(err) => Some(err),
+            WorkbenchError::Json(err) => Some(err),
+            WorkbenchError::InvalidRequest(_)
+            | WorkbenchError::NotFound(_)
+            | WorkbenchError::Unavailable(_)
+            | WorkbenchError::Internal(_) => None,
+        }
+    }
+}
 
 impl From<KernelError> for WorkbenchError {
     fn from(value: KernelError) -> Self {
@@ -309,12 +337,14 @@ impl WorkbenchStore {
     }
 
     pub fn open_or_seed(log_path: PathBuf) -> Result<Self, WorkbenchError> {
+        let _span = tracing::info_span!("workbench.store_open").entered();
         if log_path.exists() {
             let meta = fs::metadata(&log_path)?;
             if meta.len() > 0 {
                 let mut store = Self::new_empty(Some(log_path.clone()));
                 let file = fs::File::open(&log_path)?;
                 let reader = BufReader::new(file);
+                let mut replayed = 0usize;
                 for (line_no, line) in reader.lines().enumerate() {
                     let line = line?;
                     let trimmed = line.trim();
@@ -328,13 +358,27 @@ impl WorkbenchStore {
                         ))
                     })?;
                     store.apply(cmd, false)?;
+                    replayed += 1;
                 }
                 store.seq = (store.graph.len() as u64) + 200;
+                tracing::info!(
+                    mode = "replay",
+                    replayed_commands = replayed,
+                    records = store.graph.len(),
+                    conversations = store.conversations.len(),
+                    "loaded workbench partition"
+                );
                 return Ok(store);
             }
         }
         let mut store = Self::new_empty(Some(log_path));
         crate::seed::populate_seed_corpus(&mut store)?;
+        tracing::info!(
+            mode = "seeded",
+            records = store.graph.len(),
+            conversations = store.conversations.len(),
+            "initialized sample workbench partition"
+        );
         Ok(store)
     }
 

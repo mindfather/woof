@@ -28,23 +28,15 @@ pub struct ServerConfig {
 pub fn run_server(
     store: Arc<Mutex<WorkbenchStore>>,
     config: ServerConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let server = Server::http(&config.bind_addr)
-        .map_err(|e| format!("Failed to bind {}: {e}", config.bind_addr))?;
+) -> Result<(), WorkbenchError> {
+    let server = Server::http(&config.bind_addr).map_err(|e| {
+        WorkbenchError::Internal(format!("Failed to bind {}: {e}", config.bind_addr))
+    })?;
 
-    println!("woof-workbench listening on http://{}", config.bind_addr);
-    println!("  UI:            http://{}/", config.bind_addr);
-    println!(
-        "  Partition JSON http://{}/api/v1/partition.json",
-        config.bind_addr
-    );
-    println!(
-        "  Partition MD:  http://{}/api/v1/partition.md",
-        config.bind_addr
-    );
-    println!(
-        "  Static Export: http://{}/api/v1/export.html",
-        config.bind_addr
+    tracing::info!(
+        addr = %config.bind_addr,
+        ui_url = %format!("http://{}/", config.bind_addr),
+        "woof-workbench listening"
     );
 
     for mut req in server.incoming_requests() {
@@ -59,6 +51,15 @@ pub(crate) fn handle_request(
     store: &Arc<Mutex<WorkbenchStore>>,
     config: &ServerConfig,
 ) -> Response<std::io::Cursor<Vec<u8>>> {
+    let raw_url = req.url().to_string();
+    let route_path = raw_url.split_once('?').map(|(p, _)| p).unwrap_or(&raw_url);
+    let _span = tracing::info_span!(
+        "http.request",
+        method = %req.method(),
+        path = route_path
+    )
+    .entered();
+
     let origin = request_origin(req);
     let allowed_origin = origin
         .as_deref()
@@ -66,11 +67,17 @@ pub(crate) fn handle_request(
         .map(str::to_string);
 
     if req.method() == &Method::Options {
+        tracing::debug!(status = 204u16, "preflight handled");
         return empty_cors(StatusCode(204), allowed_origin.as_deref());
     }
 
     // Reject cross-origin writes from arbitrary websites when an Origin header is present.
     if req.method() == &Method::Post && origin.is_some() && allowed_origin.is_none() {
+        tracing::warn!(
+            status = 403u16,
+            error_kind = "cors_forbidden",
+            "rejected cross-origin write"
+        );
         return json_error(
             StatusCode(403),
             "Cross-origin write rejected by localhost workbench server.",
@@ -79,11 +86,32 @@ pub(crate) fn handle_request(
     }
 
     let mut resp = match route_request(req, store, config) {
-        Ok(resp) => resp,
-        Err(WorkbenchError::NotFound(msg)) => json_error(StatusCode(404), &msg, None),
-        Err(WorkbenchError::Unavailable(msg)) => json_error(StatusCode(503), &msg, None),
-        Err(WorkbenchError::Internal(msg)) => json_error(StatusCode(500), &msg, None),
-        Err(err) => json_error(StatusCode(400), &err.to_string(), None),
+        Ok(resp) => {
+            tracing::debug!(status = resp.status_code().0, "request completed");
+            resp
+        }
+        Err(err) => {
+            let status = match &err {
+                WorkbenchError::NotFound(_) => StatusCode(404),
+                WorkbenchError::Unavailable(_) => StatusCode(503),
+                WorkbenchError::Internal(_) => StatusCode(500),
+                _ => StatusCode(400),
+            };
+            if status.0 >= 500 {
+                tracing::error!(
+                    status = status.0,
+                    error_kind = err.kind_code(),
+                    "request failed"
+                );
+            } else {
+                tracing::warn!(
+                    status = status.0,
+                    error_kind = err.kind_code(),
+                    "request rejected"
+                );
+            }
+            json_error(status, &err.to_string(), None)
+        }
     };
     attach_cors_if_allowed(&mut resp, allowed_origin.as_deref());
     resp

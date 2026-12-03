@@ -19,7 +19,28 @@ pub enum Error {
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidField(field) => write!(f, "invalid or out-of-bounds field: {field}"),
+            Self::TooManyLinks => f.write_str("contribution exceeds the 128-link limit"),
+            Self::IdConflict => {
+                f.write_str("record identifier already exists with different content")
+            }
+            Self::MissingTarget => f.write_str("referenced target record or message was not found"),
+            Self::WrongTargetType => f.write_str("target record has an incompatible kind"),
+            Self::UnauthorizedChange => {
+                f.write_str("authenticated principal is not authorized for this change")
+            }
+            Self::InvalidReplacement => {
+                f.write_str("replacement must differ from target and share its author and subject")
+            }
+            Self::SupersessionCycle => f.write_str("supersession would introduce a cycle"),
+            Self::InvalidTraversalLimit => {
+                f.write_str("traversal node or depth limit is out of bounds")
+            }
+            Self::RevisionConflict => f.write_str("expected revision does not match current state"),
+            Self::RevisionExhausted => f.write_str("message revision counter reached its maximum"),
+            Self::MessageRemoved => f.write_str("message body was already terminally removed"),
+        }
     }
 }
 impl core::error::Error for Error {}

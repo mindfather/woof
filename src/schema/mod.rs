@@ -31,11 +31,25 @@ impl From<crate::Error> for SchemaError {
 }
 impl ::core::fmt::Display for SchemaError {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::UnknownSchema => f.write_str("unrecognized schema identifier"),
+            Self::Invalid(reason) => write!(f, "invalid schema field or value: {reason}"),
+            Self::WrongKind => f.write_str("contribution kind does not match schema"),
+            Self::Noncanonical => {
+                f.write_str("contribution fields or links are not in canonical schema order")
+            }
+            Self::Kernel(err) => write!(f, "kernel rejected contribution: {err}"),
+        }
     }
 }
-#[cfg(feature = "std")]
-impl std::error::Error for SchemaError {}
+impl ::core::error::Error for SchemaError {
+    fn source(&self) -> Option<&(dyn ::core::error::Error + 'static)> {
+        match self {
+            Self::Kernel(err) => Some(err),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EncodedSchema {

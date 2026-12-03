@@ -49,5 +49,8 @@ machine-readable exports.
 pnpm --dir crates/woof-workbench/web install --frozen-lockfile
 node --test crates/woof-workbench/web/src/lib/markdown.test.js
 pnpm --dir crates/woof-workbench/web build
-cargo run --locked -p woof-workbench -- --port 3847
+RUST_LOG=info,woof=debug cargo run --locked -p woof-workbench -- --port 3847
 ```
+
+Setting `RUST_LOG=info,woof=debug` installs the host `tracing-subscriber` with
+nested `http.request` -> `woof.*` spans without logging user payloads or IDs.

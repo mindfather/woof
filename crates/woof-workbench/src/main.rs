@@ -7,14 +7,39 @@ mod store;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+
+use tracing_subscriber::EnvFilter;
 
 use crate::markdown::render_partition_markdown;
 use crate::projections::project_partition;
 use crate::server::{build_static_export_html, run_server, ServerConfig};
-use crate::store::WorkbenchStore;
+use crate::store::{WorkbenchError, WorkbenchStore};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> ExitCode {
+    init_tracing();
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            tracing::error!(error_kind = err.kind_code(), error = %err, "workbench exited with error");
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,woof_workbench=info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(true)
+        .compact()
+        .try_init();
+}
+
+fn run() -> Result<(), WorkbenchError> {
     let mut port: u16 = 3847;
     let mut data_path = PathBuf::from(".woof-workbench/partition.jsonl");
     let mut web_dist_html = default_web_dist_path();
@@ -25,46 +50,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--port" => {
-                if let Some(val) = args.next() {
-                    port = val.parse()?;
-                }
+                let val = args.next().ok_or_else(|| {
+                    WorkbenchError::InvalidRequest("Missing value for --port".into())
+                })?;
+                port = val.parse().map_err(|_| {
+                    WorkbenchError::InvalidRequest(format!("Invalid --port value: {val}"))
+                })?;
             }
             "--data" => {
-                if let Some(val) = args.next() {
-                    data_path = PathBuf::from(val);
-                }
+                let val = args.next().ok_or_else(|| {
+                    WorkbenchError::InvalidRequest("Missing value for --data".into())
+                })?;
+                data_path = PathBuf::from(val);
             }
             "--web-dist" => {
-                if let Some(val) = args.next() {
-                    web_dist_html = PathBuf::from(val);
-                }
+                let val = args.next().ok_or_else(|| {
+                    WorkbenchError::InvalidRequest("Missing value for --web-dist".into())
+                })?;
+                web_dist_html = PathBuf::from(val);
             }
             "--export-static" => {
-                if let Some(val) = args.next() {
-                    export_static = Some(PathBuf::from(val));
-                }
+                let val = args.next().ok_or_else(|| {
+                    WorkbenchError::InvalidRequest("Missing value for --export-static".into())
+                })?;
+                export_static = Some(PathBuf::from(val));
             }
             "--export-md" => {
-                if let Some(val) = args.next() {
-                    export_md = Some(PathBuf::from(val));
-                }
+                let val = args.next().ok_or_else(|| {
+                    WorkbenchError::InvalidRequest("Missing value for --export-md".into())
+                })?;
+                export_md = Some(PathBuf::from(val));
             }
             "--help" | "-h" => {
                 println!(
-                    "woof-workbench — local reading & epistemic marginalia workbench\n\
+                    "woof-workbench — local wrapping-commentary workbench over woof\n\
                      \n\
                      OPTIONS:\n\
                        --port <PORT>            Localhost port (default: 3847)\n\
                        --data <PATH>            Append-only JSONL command log (default: .woof-workbench/partition.jsonl)\n\
                        --web-dist <HTML_PATH>   Path to built Svelte single-file index.html\n\
                        --export-static <PATH>   Write a self-contained offline HTML export and exit\n\
-                       --export-md <PATH>       Write a Markdown epistemic brief and exit"
+                       --export-md <PATH>       Write a Markdown brief and exit\n\
+                     \n\
+                     LOGGING:\n\
+                       Set RUST_LOG=info,woof=debug to observe nested woof kernel spans."
                 );
                 return Ok(());
             }
             other => {
-                eprintln!("Unknown argument: {other}");
-                std::process::exit(2);
+                return Err(WorkbenchError::InvalidRequest(format!(
+                    "Unknown argument: {other}"
+                )));
             }
         }
     }
@@ -79,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         fs::write(&path, html)?;
-        println!("Exported static workbench to {}", path.display());
+        tracing::info!(path = %path.display(), "exported static HTML bundle");
         return Ok(());
     }
 
@@ -91,7 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         fs::write(&path, md)?;
-        println!("Exported Markdown epistemic brief to {}", path.display());
+        tracing::info!(path = %path.display(), "exported Markdown brief");
         return Ok(());
     }
 
@@ -185,14 +221,17 @@ mod tests {
 
         let mut store = WorkbenchStore::open_or_seed(log_path.clone()).expect("open or seed");
 
-        // Samira cannot supersede Nadia's note (woof enforces author-only supersession).
-        let unauthorized = store.apply_friction_move(FrictionMoveRequest::UpdateEarlierTake {
-            actor: "actor:samira".into(),
-            target_id: "note:nadia-buffer-v2".into(),
-            new_rationale: "Attempting unauthorized rewrite.".into(),
-            reason: "Should fail".into(),
-        });
-        assert!(unauthorized.is_err());
+        // Samira cannot supersede Nadia's note (woof enforces author-only revision).
+        let unauthorized = store
+            .apply_friction_move(FrictionMoveRequest::UpdateEarlierTake {
+                actor: "actor:samira".into(),
+                target_id: "note:nadia-buffer-v2".into(),
+                new_rationale: "Attempting unauthorized rewrite.".into(),
+                reason: "Should fail".into(),
+            })
+            .expect_err("unauthorized supersede must reject");
+        assert_eq!(unauthorized.kind_code(), "kernel");
+        assert!(std::error::Error::source(&unauthorized).is_some());
 
         // Nadia CAN create an excerpt-anchored note and supersede it herself.
         let created = store

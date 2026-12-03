@@ -51,10 +51,28 @@ pub enum SnapshotError {
 }
 impl fmt::Display for SnapshotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::InvalidLimits => f.write_str("snapshot limits are zero or exceed hard ceilings"),
+            Self::LimitExceeded => {
+                f.write_str("snapshot exceeds configured byte or message limits")
+            }
+            Self::InvalidFormat(reason) => write!(f, "invalid snapshot format: {reason}"),
+            Self::InvalidRecord(err) => write!(f, "invalid record in snapshot: {err}"),
+            #[cfg(feature = "std")]
+            Self::Io(err) => write!(f, "snapshot I/O error: {err}"),
+        }
     }
 }
-impl core::error::Error for SnapshotError {}
+impl core::error::Error for SnapshotError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::InvalidRecord(err) => Some(err),
+            #[cfg(feature = "std")]
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
 #[cfg(feature = "std")]
 impl From<io::Error> for SnapshotError {
     fn from(e: io::Error) -> Self {
@@ -80,11 +98,26 @@ pub enum SnapshotSaveError {
 #[cfg(feature = "std")]
 impl fmt::Display for SnapshotSaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::BeforeReplace(err) => write!(f, "snapshot save failed before replace: {err}"),
+            Self::AfterReplace(err) => {
+                write!(
+                    f,
+                    "snapshot replaced on disk but directory sync failed: {err}"
+                )
+            }
+        }
     }
 }
 #[cfg(feature = "std")]
-impl std::error::Error for SnapshotSaveError {}
+impl core::error::Error for SnapshotSaveError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::BeforeReplace(err) => Some(err),
+            Self::AfterReplace(err) => Some(err),
+        }
+    }
+}
 
 struct Encoder {
     bytes: Vec<u8>,
