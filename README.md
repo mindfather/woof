@@ -38,10 +38,15 @@ The core library requires Rust 1.81 or later.
 woof = { git = "https://github.com/mindfather/woof" }
 ```
 
+Register an artifact revision, record a review note about it, and query the
+revision for its notes. The graph takes the author from the host's authenticated
+session, not from the note.
+
 ```rust
 use woof::{
-  ActorId, AuthenticatedPrincipal, Conversation, ConversationId, MessageDraft,
-  MessageId,
+  ActorId, ArtifactDraft, AuthenticatedPrincipal, Context, ContextId,
+  ContributionDraft, ContributionRead, Fields, Graph, Kind, RecordId, SchemaId,
+  SubjectId,
 };
 
 struct Session(ActorId);
@@ -54,25 +59,47 @@ impl AuthenticatedPrincipal for Session {
 
 fn main() -> Result<(), woof::Error> {
   let alice = Session(ActorId::new("actor:alice")?);
-  let mut chat = Conversation::new(ConversationId::new("room:review")?);
-  let id = MessageId::new("msg:1")?;
-  chat.append(
+  let mut graph = Graph::new();
+  let spec = RecordId::new("artifact:api-spec-v1")?;
+  graph.add_artifact(
     &alice,
-    MessageDraft {
-      id: id.clone(),
-      body: "Checked on a second interface.".into(),
-      reply_to: None,
+    ArtifactDraft {
+      id: spec.clone(),
+      subject: SubjectId::new("subject:api-spec")?,
+      revision: "v1".into(),
+      media_type: "text/markdown".into(),
+      location: None,
     },
   )?;
-  chat.remove(&alice, &id, 0)?;
-  assert!(chat.get(&id).unwrap().data().body.is_none());
+  graph.contribute(
+    &alice,
+    ContributionDraft {
+      id: RecordId::new("note:timeout-units")?,
+      subject: spec.clone(),
+      kind: Kind::Observation,
+      schema: SchemaId::new("review:note/v1")?,
+      context: Context {
+        id: ContextId::new("context:api-review")?,
+        conditions: Fields::new(),
+      },
+      rationale: "The timeout parameter has no unit.".into(),
+      payload: Fields::new(),
+      links: vec![],
+      discussion: None,
+    },
+  )?;
+
+  let notes = graph.contributions_about(&spec);
+  let note = notes[0].contribution_view();
+  assert_eq!(note.author, alice.actor().as_str());
+  assert_eq!(note.rationale, "The timeout parameter has no unit.");
   Ok(())
 }
 ```
 
-`AuthenticatedPrincipal` is implemented by the host on its authenticated
-session type. Graph usage with typed schemas is shown in the crate
-documentation (`cargo doc --open`).
+For typed schemas and reference resolution, see the crate documentation
+(`cargo doc --open`). For chat beside a graph, see the
+[conversation example](examples/conversation.rs).
 
 ## Examples
 
