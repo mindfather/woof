@@ -6,13 +6,12 @@ default-members = ["."]
 name = "woof"
 version = "0.0.1"
 edition = "2021"
+rust-version = "1.81"
 license = "BSD-3-Clause"
 readme = "README.md"
 repository = "https://github.com/mindfather/woof"
 publish = false
 description = "Attributable contributions, evidence, and revisable judgments"
-keywords = ["knowledge-graph", "epistemic", "no-std", "provenance", "annotations"]
-categories = ["data-structures", "no-std"]
 
 [features]
 default = ["std"]
@@ -23,6 +22,15 @@ tracing = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 tracing-mock = "=0.1.0-beta.3"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
 
 [[bench]]
 name = "graph"

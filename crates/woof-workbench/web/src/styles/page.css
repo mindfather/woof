@@ -22,8 +22,11 @@
   --accent-warn: #8c5d12;
   --accent-warn-bg: #fbf2df;
 
-  --font-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Charter, Georgia, serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  --font-serif:
+    'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Charter, Georgia,
+    serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
 }
 
@@ -123,7 +126,9 @@ button {
   padding: 0.26rem 0.54rem;
   font-size: 0.78rem;
   color: var(--ink);
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
 }
 
 .btn:hover {
@@ -189,13 +194,16 @@ button {
   border: 1px solid #bfd7c4;
 }
 
-/* Page grid: left margin (sources/scope), center text, right margin (commentary/friction) */
+/* Reading page and margins */
 .reading-page {
   max-width: 1580px;
   margin: 0 auto;
   padding: 1.25rem;
   display: grid;
-  grid-template-columns: minmax(260px, 0.95fr) minmax(440px, 1.45fr) minmax(290px, 1.05fr);
+  grid-template-columns: minmax(260px, 0.95fr) minmax(440px, 1.45fr) minmax(
+      290px,
+      1.05fr
+    );
   gap: 1.25rem;
   align-items: start;
 }
@@ -249,7 +257,7 @@ button {
   align-items: center;
 }
 
-/* Center column: source text */
+/* Center text */
 .center-text {
   background: var(--paper-elevated);
   border: 1px solid var(--rule-strong);
@@ -423,9 +431,12 @@ button {
   display: flex;
   flex-direction: column;
   gap: 0.42rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
+.card:hover,
 .card.is-highlighted {
   border-color: #b78529;
   box-shadow: 0 0 0 2px rgba(212, 160, 62, 0.25);
@@ -613,7 +624,7 @@ button {
   gap: 0.35rem;
 }
 
-/* Bottom band: decisions and scratch chat */
+/* Decisions and scratch chat */
 .bottom-band {
   max-width: 1580px;
   margin: 0 auto 2.5rem;
@@ -825,7 +836,7 @@ button {
   border-top: 1px solid var(--rule);
 }
 
-/* Component utilities replacing inline styles */
+/* Shared controls */
 .btn-link {
   text-decoration: none;
 }

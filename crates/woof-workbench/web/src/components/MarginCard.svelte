@@ -4,12 +4,10 @@
 
   let {
     item,
-    isStatic = false,
+    staticMode = false,
     currentActor = '',
-    highlighted = false,
-    onCenter = () => {},
+    onFocus = () => {},
     onOpenFriction = () => {},
-    onHover = () => {},
   } = $props();
 
   let expanded = $state(false);
@@ -24,15 +22,12 @@
 
 <article
   class="card category-{item.category} status-{item.status}"
-  class:is-highlighted={highlighted}
   data-woof-record={item.id}
   data-woof-kind={item.kind}
   data-woof-schema={item.schema}
   data-woof-anchor={item.target_id}
   data-woof-slot={item.target_part || ''}
   data-woof-status={item.status}
-  onmouseenter={() => onHover(item.id)}
-  onmouseleave={() => onHover(null)}
 >
   <div class="card-top">
     <div class="badge-row">
@@ -54,7 +49,8 @@
         <span class="badge lineage">Sourced</span>
       {/if}
     </div>
-    <span class="author-tag" title={item.author}>{shortActor(item.author)}</span>
+    <span class="author-tag" title={item.author}>{shortActor(item.author)}</span
+    >
   </div>
 
   <h4 class="card-title">{item.title}</h4>
@@ -65,7 +61,9 @@
   {/if}
 
   {#if item.discussion_ref}
-    <div class="epistemic-note">Saved from shoutbox ({item.discussion_ref})</div>
+    <div class="epistemic-note">
+      Saved from shoutbox ({item.discussion_ref})
+    </div>
   {/if}
 
   {#if item.superseded_by?.length > 0}
@@ -73,7 +71,11 @@
       <div class="badge revision badge-spread">
         <span>Updated: {rev.reason}</span>
         {#if rev.related_id}
-          <button class="btn-quiet" type="button" onclick={() => onCenter(rev.related_id)}>
+          <button
+            class="btn-quiet"
+            type="button"
+            onclick={() => onFocus(rev.related_id)}
+          >
             Newer &rarr;
           </button>
         {/if}
@@ -91,13 +93,13 @@
     <button
       class="btn-quiet"
       type="button"
-      title="Put this note in the center so its own sources, objections, and edits wrap around it"
-      onclick={() => onCenter(item.id)}
+      title="Read this note with its sources, objections, and revisions"
+      onclick={() => onFocus(item.id)}
     >
       &#8982; Focus
     </button>
 
-    {#if !isStatic}
+    {#if !staticMode}
       <button
         class="btn-quiet"
         type="button"
@@ -130,12 +132,21 @@
     {/if}
 
     {#if item.nested_items?.length > 0}
-      <button class="btn-quiet push-right" type="button" onclick={() => (expanded = !expanded)}>
-        {expanded ? 'Hide' : 'Show'} {item.nested_items.length}
+      <button
+        class="btn-quiet push-right"
+        type="button"
+        onclick={() => (expanded = !expanded)}
+      >
+        {expanded ? 'Hide' : 'Show'}
+        {item.nested_items.length}
         {item.nested_items.length === 1 ? 'reply' : 'replies'}
       </button>
     {:else if item.deeper_count > 0}
-      <button class="btn-quiet push-right" type="button" onclick={() => onCenter(item.id)}>
+      <button
+        class="btn-quiet push-right"
+        type="button"
+        onclick={() => onFocus(item.id)}
+      >
         {item.deeper_count} more &rarr;
       </button>
     {/if}
@@ -146,11 +157,10 @@
       {#each item.nested_items as child (child.id)}
         <MarginCard
           item={child}
-          {isStatic}
+          {staticMode}
           {currentActor}
-          {onCenter}
+          {onFocus}
           {onOpenFriction}
-          {onHover}
         />
       {/each}
     </div>

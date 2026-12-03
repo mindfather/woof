@@ -1,7 +1,10 @@
 <script>
+  import ModalForm from './ModalForm.svelte';
+
   let {
     context,
     currentActor,
+    isReasoning = false,
     records = [],
     frames = [],
     activeFrame = '',
@@ -10,7 +13,7 @@
     onSubmitFriction = async () => {},
   } = $props();
 
-  // Mounted inside `{#key activeModal}`, so initial state is read once without an `$effect` sync loop.
+  // Each reply opens a fresh draft.
   // svelte-ignore state_referenced_locally
   let mode = $state(context.defaultMode || 'note');
   let title = $state('');
@@ -19,26 +22,62 @@
   let reason = $state('');
   let issue = $state('premise_not_established');
   // svelte-ignore state_referenced_locally
-  let sourceId = $state(records.find((r) => r.id !== context.targetId)?.id || '');
+  let sourceId = $state(
+    records.find((r) => r.id !== context.targetId)?.id || '',
+  );
   let sourceRole = $state('reported_from');
   // svelte-ignore state_referenced_locally
   let frameId = $state(activeFrame || frames[0]?.id || '');
   let goalLabel = $state('');
   // svelte-ignore state_referenced_locally
   let targetPart = $state(context.targetPart || '');
-  let caseId = $state('');
+  // svelte-ignore state_referenced_locally
+  let caseId = $state(
+    records.some((r) => r.is_case && r.id === context.caseId)
+      ? context.caseId
+      : '',
+  );
+  let caseLabel = $state('');
   let answer = $state('denied');
   let submitting = $state(false);
   let localError = $state('');
 
   const MOVES = [
-    { id: 'note', title: 'Plain Note', desc: 'Regular reply, no structure needed' },
-    { id: 'challenge_point', title: 'Push Back', desc: 'Point out a gap, flaw, or counter-evidence' },
-    { id: 'same_source', title: 'Same Source', desc: 'Show this just repeats an earlier source' },
-    { id: 'does_not_apply', title: "Doesn't Apply", desc: 'Check or rule out a specific case' },
-    { id: 'different_goal', title: 'Different Goal', desc: 'Different taste or priority, not an error' },
-    { id: 'update_earlier_take', title: 'Update Take', desc: 'Revise your own note cleanly (author only)' },
-    { id: 'withdraw', title: 'Withdraw', desc: 'Retract your note without erasing history' },
+    {
+      id: 'note',
+      title: 'Plain Note',
+      desc: 'Regular reply, no structure needed',
+    },
+    {
+      id: 'challenge_point',
+      title: 'Push Back',
+      desc: 'Point out a gap, flaw, or counter-evidence',
+    },
+    {
+      id: 'same_source',
+      title: 'Same Source',
+      desc: 'Show this just repeats an earlier source',
+    },
+    {
+      id: 'does_not_apply',
+      title: "Doesn't Apply",
+      desc: 'Check or rule out a specific case',
+    },
+    {
+      id: 'different_goal',
+      title: 'Different Goal',
+      desc: 'Different taste or priority, not an error',
+    },
+    {
+      id: 'update_earlier_take',
+      title: 'Update Take',
+      desc: 'Revise your own note cleanly (author only)',
+    },
+    {
+      id: 'withdraw',
+      title: 'Withdraw',
+      desc: 'Retract your note without erasing history',
+    },
   ];
 
   async function handleSubmit(e) {
@@ -58,7 +97,6 @@
           rationale: rationale.trim(),
           active_frame: activeFrame || null,
           quote: context.quote || null,
-          section: context.section || null,
         });
       } else if (mode === 'same_source') {
         await onSubmitFriction({
@@ -84,9 +122,10 @@
           move: 'does_not_apply',
           actor: currentActor,
           target_id: context.targetId,
-          case_id: caseId.trim() || null,
-          clause: targetPart.trim() || null,
-          answer,
+          case_id: isReasoning ? caseId || null : null,
+          case_label: isReasoning && !caseId ? caseLabel.trim() : null,
+          clause: isReasoning ? targetPart.trim() || null : null,
+          answer: isReasoning ? answer : 'denied',
           rationale: rationale.trim(),
         });
       } else if (mode === 'different_goal') {
@@ -123,13 +162,16 @@
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Reply">
-    <div class="modal-header">
-      <h3>{context.quote ? 'Quote & Reply' : `Reply to: ${context.targetTitle}`}</h3>
-      <button class="btn-quiet" type="button" onclick={onClose}>Close</button>
-    </div>
-
+<ModalForm
+  title={context.quote ? 'Quote & Reply' : `Reply to: ${context.targetTitle}`}
+  submitLabel="Post"
+  pendingLabel="Posting…"
+  onClose={() => onClose()}
+  onSubmit={handleSubmit}
+  {submitting}
+  error={localError}
+>
+  {#snippet intro()}
     {#if context.quote}
       <blockquote class="quote-snippet">“{context.quote}”</blockquote>
     {/if}
@@ -152,133 +194,135 @@
         </div>
       </div>
     {/if}
+  {/snippet}
+  {#if mode === 'note'}
+    <div class="form-field">
+      <label for="note-title">Short heading (optional)</label>
+      <input
+        id="note-title"
+        class="field-input"
+        bind:value={title}
+        placeholder="e.g., Check headphone amp stage"
+      />
+    </div>
+  {/if}
 
-    <form class="modal-form" onsubmit={handleSubmit}>
-      {#if mode === 'note'}
-        <div class="form-field">
-          <label for="note-title">Short heading (optional)</label>
-          <input
-            id="note-title"
-            class="field-input"
-            bind:value={title}
-            placeholder="e.g., Check headphone amp stage"
-          />
-        </div>
-      {/if}
+  {#if mode === 'same_source'}
+    <div class="form-field">
+      <label for="source-id">Upstream source record it traces back to</label>
+      <select id="source-id" class="field-input" bind:value={sourceId}>
+        {#each records.filter((r) => r.id !== context.targetId) as rec}
+          <option value={rec.id}>{rec.title} ({rec.id})</option>
+        {/each}
+      </select>
+    </div>
+    <div class="form-field">
+      <label for="source-role">Relationship</label>
+      <select id="source-role" class="field-input" bind:value={sourceRole}>
+        <option value="reported_from">Repeats / summarizes</option>
+        <option value="transformed_from">Derived / adapted from</option>
+        <option value="observed_from">Directly measured from</option>
+      </select>
+    </div>
+  {/if}
 
-      {#if mode === 'same_source'}
-        <div class="form-field">
-          <label for="source-id">Upstream source record it traces back to</label>
-          <select id="source-id" class="field-input" bind:value={sourceId}>
-            {#each records.filter((r) => r.id !== context.targetId) as rec}
-              <option value={rec.id}>{rec.title} ({rec.id})</option>
-            {/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="source-role">Relationship</label>
-          <select id="source-role" class="field-input" bind:value={sourceRole}>
-            <option value="reported_from">Repeats / summarizes</option>
-            <option value="transformed_from">Derived / adapted from</option>
-            <option value="observed_from">Directly measured from</option>
-          </select>
-        </div>
-      {/if}
+  {#if mode === 'challenge_point'}
+    <div class="form-field">
+      <label for="issue-kind">What's the issue?</label>
+      <select id="issue-kind" class="field-input" bind:value={issue}>
+        <option value="premise_not_established"
+          >Unproven (needs a source)</option
+        >
+        <option value="inference_unsupported"
+          >Doesn't follow (leap in logic)</option
+        >
+        <option value="inapplicable">Doesn't apply here</option>
+        <option value="misattributed">Wrong source</option>
+        <option value="counter_evidence">Counter-evidence contradicts it</option
+        >
+      </select>
+    </div>
+    {#if targetPart}
+      <div class="epistemic-note">Targeting: <strong>{targetPart}</strong></div>
+    {/if}
+  {/if}
 
-      {#if mode === 'challenge_point'}
-        <div class="form-field">
-          <label for="issue-kind">What's the issue?</label>
-          <select id="issue-kind" class="field-input" bind:value={issue}>
-            <option value="premise_not_established">Unproven (needs a source)</option>
-            <option value="inference_unsupported">Doesn't follow (leap in logic)</option>
-            <option value="inapplicable">Doesn't apply here</option>
-            <option value="misattributed">Wrong source</option>
-            <option value="counter_evidence">Counter-evidence contradicts it</option>
-          </select>
-        </div>
-        {#if targetPart}
-          <div class="epistemic-note">Targeting: <strong>{targetPart}</strong></div>
-        {/if}
-      {/if}
-
-      {#if mode === 'does_not_apply'}
-        <div class="form-field">
-          <label for="case-select">Case (leave blank to add a new one)</label>
-          <select id="case-select" class="field-input" bind:value={caseId}>
-            <option value="">New case</option>
-            {#each records.filter((r) => r.id.startsWith('case:')) as c}
-              <option value={c.id}>{c.title} ({c.id})</option>
-            {/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="case-answer">Result</label>
-          <select id="case-answer" class="field-input" bind:value={answer}>
-            <option value="denied">Fails in this case</option>
-            <option value="undetermined">Unknown (not checked yet)</option>
-            <option value="outside_scope">Out of scope</option>
-            <option value="affirmed">Holds in this case</option>
-          </select>
-        </div>
-      {/if}
-
-      {#if mode === 'different_goal'}
-        <div class="form-field">
-          <label for="frame-select">Under which goal?</label>
-          <select id="frame-select" class="field-input" bind:value={frameId}>
-            <option value="">None / personal taste</option>
-            {#each frames as f}
-              <option value={f.id}>{f.title}</option>
-            {/each}
-          </select>
-        </div>
-        <div class="form-field">
-          <label for="goal-input">What are you optimizing for?</label>
-          <input
-            id="goal-input"
-            class="field-input"
-            bind:value={goalLabel}
-            placeholder="e.g., Warm playback tone over sub-9 ms latency"
-          />
-        </div>
-      {/if}
-
-      {#if mode === 'update_earlier_take' || mode === 'withdraw'}
-        <div class="form-field">
-          <label for="rev-reason">Why?</label>
-          <input
-            id="rev-reason"
-            class="field-input"
-            bind:value={reason}
-            placeholder="e.g., Tested it directly and found a simpler cause"
-          />
-        </div>
-      {/if}
-
-      {#if mode !== 'withdraw'}
-        <div class="form-field">
-          <label for="rationale-box">
-            {mode === 'update_earlier_take' ? 'Updated note' : 'Note'}
-          </label>
-          <textarea
-            id="rationale-box"
-            class="field-textarea"
-            bind:value={rationale}
-            placeholder="Write something that makes sense on its own…"
-          ></textarea>
-        </div>
-      {/if}
-
-      {#if localError}
-        <div class="toast error toast-inline">{localError}</div>
-      {/if}
-
-      <div class="modal-footer">
-        <button class="btn" type="button" onclick={onClose}>Cancel</button>
-        <button class="btn btn-primary" type="submit" disabled={submitting}>
-          {submitting ? 'Posting…' : 'Post'}
-        </button>
+  {#if mode === 'does_not_apply' && isReasoning}
+    <div class="form-field">
+      <label for="case-select">Case</label>
+      <select id="case-select" class="field-input" bind:value={caseId}>
+        <option value="">New case</option>
+        {#each records.filter((r) => r.is_case) as c}
+          <option value={c.id}>{c.title} ({c.id})</option>
+        {/each}
+      </select>
+    </div>
+    {#if !caseId}
+      <div class="form-field">
+        <label for="case-label">Describe the new case</label>
+        <input
+          id="case-label"
+          class="field-input"
+          bind:value={caseLabel}
+          required
+        />
       </div>
-    </form>
-  </div>
-</div>
+    {/if}
+    <div class="form-field">
+      <label for="case-answer">Result</label>
+      <select id="case-answer" class="field-input" bind:value={answer}>
+        <option value="denied">Fails in this case</option>
+        <option value="undetermined">Unknown (not checked yet)</option>
+        <option value="outside_scope">Out of scope</option>
+        <option value="affirmed">Holds in this case</option>
+      </select>
+    </div>
+  {/if}
+
+  {#if mode === 'different_goal'}
+    <div class="form-field">
+      <label for="frame-select">Under which goal?</label>
+      <select id="frame-select" class="field-input" bind:value={frameId}>
+        <option value="">None / personal taste</option>
+        {#each frames as f}
+          <option value={f.id}>{f.title}</option>
+        {/each}
+      </select>
+    </div>
+    <div class="form-field">
+      <label for="goal-input">What are you optimizing for?</label>
+      <input
+        id="goal-input"
+        class="field-input"
+        bind:value={goalLabel}
+        placeholder="e.g., Warm playback tone over sub-9 ms latency"
+      />
+    </div>
+  {/if}
+
+  {#if mode === 'update_earlier_take' || mode === 'withdraw'}
+    <div class="form-field">
+      <label for="rev-reason">Why?</label>
+      <input
+        id="rev-reason"
+        class="field-input"
+        bind:value={reason}
+        placeholder="e.g., Tested it directly and found a simpler cause"
+      />
+    </div>
+  {/if}
+
+  {#if mode !== 'withdraw'}
+    <div class="form-field">
+      <label for="rationale-box">
+        {mode === 'update_earlier_take' ? 'Updated note' : 'Note'}
+      </label>
+      <textarea
+        id="rationale-box"
+        class="field-textarea"
+        bind:value={rationale}
+        placeholder="Write something that makes sense on its own…"
+      ></textarea>
+    </div>
+  {/if}
+</ModalForm>

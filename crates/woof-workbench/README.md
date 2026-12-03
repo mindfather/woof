@@ -1,58 +1,122 @@
 # woof-workbench
 
-A thin local HTTP server and Svelte 5 frontend over `woof` for experimenting with
-wrapping-commentary layouts, excerpt anchoring, structured pushback, and
-machine-readable exports.
+The workbench is a local app for reviewing documents. Put the source text in
+the center, follow evidence and objections in the margins, and keep decisions
+and a scratch chat below. Quote a passage to discuss it, or open a note in the
+center to read its sources and replies.
 
-![woof-workbench three-column layout](assets/workbench.png)
-
-## Architecture
-
-- **Single-pass read index (`src/projections/`):** Builds a borrowed
-  `GraphIndex` in one O(R + E) pass over `woof::Graph` so lineage collapse,
-  case-scoped applicability, margins, and static exports avoid repeated full-graph
-  scans.
-- **Append-only JSONL command log (`src/store.rs`):** Every write runs through
-  `woof`'s real `Graph`, `schema::contribute_checked`, and `Conversation` APIs
-  before appending one JSON line to `.woof-workbench/partition.jsonl`, replayed
-  through `woof` on startup.
-- **Localhost-only server (`src/server.rs`):** Synchronous `tiny_http` server
-  bound to `127.0.0.1`, restricting CORS to explicit localhost origins and
-  rejecting cross-origin `POST` writes with HTTP `403`. Never fetches remote URLs.
-- **Minimal Svelte 5 UI (`web/`):** Builds via `vite-plugin-singlefile` into one
-  self-contained `web/dist/index.html` (~41 kB gzipped). Static HTML exports
-  inject `window.__WOOF_STATIC_BUNDLE__` into the same bundle so snapshots work
-  offline from `file://`.
-
-## HTTP Endpoints
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/` | Serves the Svelte 5 workbench UI |
-| `GET` | `/api/v1/health` | Health check (`{"ok": true, "engine": "woof/v1"}`) |
-| `GET` | `/api/v1/partition.json` | Lightweight partition overview (omits `focus_views`) |
-| `GET` | `/api/v1/partition.md` | Deterministic Markdown brief of the partition |
-| `GET` | `/api/v1/focus.json?id=<id>&frame=<optional>` | Focused record view (left/center/right/bottom bands) |
-| `GET` | `/api/v1/focus.md?id=<id>&frame=<optional>` | Deterministic Markdown brief for the focused record |
-| `GET` | `/api/v1/export.html` | Self-contained offline HTML export (`503` if UI unbuilt) |
-| `GET` | `/api/v1/log.jsonl` | Raw append-only JSONL command log |
-| `POST` | `/api/v1/artifacts` | Add a local Markdown/text OP |
-| `POST` | `/api/v1/notes` | Add a plain note (optionally minting an excerpt anchor) |
-| `POST` | `/api/v1/friction` | Record lineage, objection, case check, goal, revision, or withdrawal |
-| `POST` | `/api/v1/messages` | Post a message to the shoutbox (`Conversation`) |
-| `POST` | `/api/v1/messages/edit` | Author edit with checked revision |
-| `POST` | `/api/v1/messages/remove` | Author terminal body removal |
-| `POST` | `/api/v1/messages/promote` | Promote a shoutbox remark to a durable `Contribution` |
-| `POST` | `/api/v1/reset-seed` | Reset the local JSONL log back to the sample corpus |
+![The workbench shows a document, two margins, and decisions](assets/workbench.png)
 
 ## Quickstart
 
+From the repository root, with Rust, Node.js, and pnpm installed:
+
 ```sh
 pnpm --dir crates/woof-workbench/web install --frozen-lockfile
-node --test crates/woof-workbench/web/src/lib/markdown.test.js
-pnpm --dir crates/woof-workbench/web build
-RUST_LOG=info,woof=debug cargo run --locked -p woof-workbench -- --port 3847
+pnpm --dir crates/woof-workbench/web run build
+cargo run --locked -p woof-workbench
 ```
 
-Setting `RUST_LOG=info,woof=debug` installs the host `tracing-subscriber` with
-nested `http.request` -> `woof.*` spans without logging user payloads or IDs.
+Open <http://127.0.0.1:3847>. A new log starts with two fictional sample docs.
+To start fresh with the samples, use **Reset**. This replaces the existing log.
+The persona menu switches between local authors so you can try replying to and
+revising notes. It is not authentication.
+
+Use `scripts/check.sh workbench` to verify the server and
+`scripts/check.sh web` to verify the frontend. Set `RUST_LOG=info,woof=debug`
+to enable debug events from the kernel; the workbench installs its tracing
+subscriber whether or not the variable is set.
+
+### Flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--port <port>` | Port on `127.0.0.1`. Defaults to `3847`. |
+| `--data <path>` | JSONL log. Defaults to `.woof-workbench/partition.jsonl` in the working directory. |
+| `--web-dist <path>` | Built `index.html`. Defaults to `crates/woof-workbench/web/dist/index.html` relative to the working directory. Set this when launching from elsewhere. |
+| `--dev-origin <origin>` | Allow one additional browser origin, such as `http://localhost:5173` for Vite. No development origin is allowed by default. |
+| `--export-static <path>` | Write one read-only HTML file containing the app, the partition, and unfiltered focus briefs, then exit. Requires built frontend HTML. |
+| `--export-md <path>` | Write the partition's Markdown brief, then exit. |
+
+The export flags are mutually exclusive and do not start the server. Exports
+read the existing log or use the sample records in memory if the log is missing
+or empty. They create parent directories and replace the named output file.
+
+For live frontend development, run the server with
+`--dev-origin http://localhost:5173` and start Vite with
+`pnpm --dir crates/woof-workbench/web run dev`. Vite proxies API requests to
+port `3847`.
+
+## How it fits together
+
+The Rust server passes writes through `woof`'s graph, schema, and conversation
+APIs. The read index gathers records, links, and decoded schemas in one pass;
+the views then traverse that index to assemble the relevant records for each
+document. The HTML export embeds those views and their server-rendered
+Markdown, so the same briefs are available without a network connection.
+
+The listener accepts only `127.0.0.1:<port>` and `localhost:<port>` as `Host`
+headers. Browser writes with an `Origin` header must come from one of those
+HTTP origins or the explicitly configured development origin. POST bodies may
+be at most 2 MiB. The workbench never fetches remote document URLs.
+
+## JSONL command log
+
+Each nonblank line is a JSON object. A single command has an `op` field:
+`add_artifact`, `contribute`, `change`, `append_message`, `edit_message`, or
+`remove_message`. A write that creates several records, such as a note with
+an excerpt or a replacement with its revision, uses one line of the form
+`{"batch":[...]}` with the commands in order. Each whole write is validated
+before appending; it is published to the live store only after the append
+succeeds. Startup replays the lines in order through the same `woof` APIs.
+
+For example, an artifact entry looks like this (on one line):
+
+```json
+{"op":"add_artifact","actor":"actor:you","id":"artifact:notes","subject":"subject:review","title":"Session notes","revision":"v1","media_type":"text/markdown","body_markdown":"A short note."}
+```
+
+This log includes original and edited chat text. Removing a message hides its
+body in the app; it does not erase earlier commands from the log. Back up the
+log before resetting. Do not point multiple running workbenches at the same log.
+
+## HTTP endpoints
+
+For POST requests, send JSON. The fields below are required unless marked
+optional. `actor` is the local author ID; `target_id` is a graph record ID.
+
+| Method | Path | Purpose or request fields |
+| --- | --- | --- |
+| GET | `/`, `/index.html` | Workbench app. |
+| GET | `/api/v1/health` | Returns `{"ok":true,"engine":"woof/v1"}`. |
+| GET | `/api/v1/partition.json` | List of artifacts, goals, and records. |
+| GET | `/api/v1/partition.md` | Partition Markdown brief. |
+| GET | `/api/v1/focus.json?id=<id>` | One record with its reading layout. Optional `frame` query parameter. |
+| GET | `/api/v1/focus.md?id=<id>` | The focused record's Markdown brief. Optional `frame` query parameter. |
+| GET | `/api/v1/export.html` | Offline HTML download; `503` if the frontend is not built. |
+| GET | `/api/v1/log.jsonl` | Raw JSONL command log. |
+| POST | `/api/v1/artifacts` | `actor`, `title`, `body_markdown`; optional `subject`, `revision`, `location`, `source_note`. |
+| POST | `/api/v1/notes` | `actor`, `target_id`, `rationale`; optional `title`, `kind`, `active_frame`, `quote`. |
+| POST | `/api/v1/friction` | `actor`, `target_id`, `move`, and fields from the table below. |
+| POST | `/api/v1/messages` | `actor`, `conversation_id`, `body`; optional `reply_to`. |
+| POST | `/api/v1/messages/edit` | `actor`, `conversation_id`, `id`, `expected_revision`, `body`. |
+| POST | `/api/v1/messages/remove` | `actor`, `conversation_id`, `id`, `expected_revision`. |
+| POST | `/api/v1/messages/promote` | `actor`, `conversation_id`, `message_id`, `target_id`, `rationale`; optional `title`, `kind`. |
+| POST | `/api/v1/reset-seed` | Replace the log with sample data. No fields. |
+| OPTIONS | Any path | Browser preflight; returns CORS headers only to an allowed origin. |
+
+| `move` | Additional fields |
+| --- | --- |
+| `same_source` | `source_id`, `rationale`; optional `role` (`reported_from`, `transformed_from`, `observed_from`). |
+| `challenge_point` | `issue`, `rationale`; optional `target_part`, `counter_id`. |
+| `does_not_apply` | `rationale`; for rules, provide either `case_id` or `case_label`, plus optional `clause` and `answer`. For other records, omit the case and clause and omit `answer` or use `denied`. |
+| `different_goal` | `rationale`; optional `frame_id`, `goal_label`. |
+| `update_earlier_take` | `new_rationale`, `reason`. |
+| `withdraw` | `reason`. |
+
+Valid `issue` values are `premise_not_established`, `inference_unsupported`,
+`inapplicable`, `misattributed`, and `counter_evidence`. Valid `answer` values
+are `affirmed`, `denied` (the default), `undetermined`, and `outside_scope`.
+Successful mutations that create or update a record return its `record_id`
+and insertion outcome. Errors return an `error` message; missing targets use
+`404`, revision conflicts use `409`, and large bodies use `413`.

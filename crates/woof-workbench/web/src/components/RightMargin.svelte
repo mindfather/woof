@@ -7,15 +7,24 @@
     staticMode = false,
     currentActor = '',
     hoveredExcerptId = null,
-    hoveredRecordId = null,
     onHoverExcerpt = () => {},
-    onHoverRecord = () => {},
     onFocus = () => {},
     onOpenFriction = () => {},
   } = $props();
+
+  const hasItems = $derived(
+    margin.excerpts.length ||
+      margin.commentary.length ||
+      margin.objections.length ||
+      margin.preferences.length,
+  );
 </script>
 
-<aside class="margin-column" data-woof-zone="right-margin" aria-label="Commentary">
+<aside
+  class="margin-column"
+  data-woof-zone="right-margin"
+  aria-label="Commentary"
+>
   <div class="margin-header">
     <h2 class="margin-title">Commentary</h2>
     <span class="margin-subtitle">Notes, pushback &amp; takes</span>
@@ -37,12 +46,16 @@
           onmouseleave={() => onHoverExcerpt(null)}
         >
           <div class="card-top">
-            <span class="badge warn">{ex.section || 'Quote'}</span>
+            <span class="badge warn">Quote</span>
             <span class="author-tag">{shortActor(ex.author)}</span>
           </div>
           <blockquote class="quote-snippet">“{ex.quote}”</blockquote>
           <div class="card-actions">
-            <button class="btn-quiet" type="button" onclick={() => onFocus(ex.id)}>
+            <button
+              class="btn-quiet"
+              type="button"
+              onclick={() => onFocus(ex.id)}
+            >
               &#8982; Focus
             </button>
             {#if !staticMode}
@@ -67,12 +80,10 @@
               {#each [...ex.notes, ...ex.objections] as child (child.id)}
                 <MarginCard
                   item={child}
-                  isStatic={staticMode}
+                  {staticMode}
                   {currentActor}
-                  highlighted={hoveredRecordId === child.id}
-                  onCenter={onFocus}
+                  {onFocus}
                   {onOpenFriction}
-                  onHover={onHoverRecord}
                 />
               {/each}
             </div>
@@ -91,12 +102,10 @@
       {#each margin.objections as item (item.id)}
         <MarginCard
           {item}
-          isStatic={staticMode}
+          {staticMode}
           {currentActor}
-          highlighted={hoveredRecordId === item.id}
-          onCenter={onFocus}
+          {onFocus}
           {onOpenFriction}
-          onHover={onHoverRecord}
         />
       {/each}
     </section>
@@ -111,12 +120,10 @@
       {#each margin.commentary as item (item.id)}
         <MarginCard
           {item}
-          isStatic={staticMode}
+          {staticMode}
           {currentActor}
-          highlighted={hoveredRecordId === item.id}
-          onCenter={onFocus}
+          {onFocus}
           {onOpenFriction}
-          onHover={onHoverRecord}
         />
       {/each}
     </section>
@@ -131,18 +138,16 @@
       {#each margin.preferences as item (item.id)}
         <MarginCard
           {item}
-          isStatic={staticMode}
+          {staticMode}
           {currentActor}
-          highlighted={hoveredRecordId === item.id}
-          onCenter={onFocus}
+          {onFocus}
           {onOpenFriction}
-          onHover={onHoverRecord}
         />
       {/each}
     </section>
   {/if}
 
-  {#if margin.excerpts.length === 0 && margin.commentary.length === 0 && margin.objections.length === 0 && margin.preferences.length === 0}
+  {#if !hasItems}
     <p class="epistemic-note">No commentary yet.</p>
   {/if}
 </aside>

@@ -1,5 +1,11 @@
 <script>
-  let { currentActor, onClose = () => {}, onSubmit = async () => {} } = $props();
+  import ModalForm from './ModalForm.svelte';
+
+  let {
+    currentActor,
+    onClose = () => {},
+    onSubmit = async () => {},
+  } = $props();
 
   let title = $state('');
   let body = $state('');
@@ -15,7 +21,9 @@
     const content = await file.text();
     body = content;
     if (!title.trim()) {
-      const firstH1 = content.split(/\r?\n/).find((l) => l.trim().startsWith('#'));
+      const firstH1 = content
+        .split(/\r?\n/)
+        .find((l) => l.trim().startsWith('#'));
       title = firstH1
         ? firstH1.replace(/^#+\s*/, '').trim()
         : file.name.replace(/\.(md|markdown|txt)$/i, '');
@@ -46,59 +54,62 @@
   }
 </script>
 
-<div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-label="New OP">
-    <div class="modal-header">
-      <h3>New OP (Local Text or Markdown)</h3>
-      <button class="btn-quiet" type="button" onclick={onClose}>Close</button>
-    </div>
+<ModalForm
+  title="New OP (Local Text or Markdown)"
+  submitLabel="Add OP"
+  pendingLabel="Adding…"
+  onClose={() => onClose()}
+  onSubmit={handleSubmit}
+  {submitting}
+  {error}
+>
+  {#snippet intro()}
     <p class="epistemic-note">
-      Local-only: paste text or pick a `.md`/`.txt` file from disk. Nothing is fetched over the web.
+      Paste text or choose a local <code>.md</code> or <code>.txt</code> file.
     </p>
-    <form class="modal-form" onsubmit={handleSubmit}>
-      <div class="form-field">
-        <label for="file-pick">Load local file (optional)</label>
-        <input id="file-pick" type="file" accept=".md,.markdown,.txt" onchange={handleFileImport} />
-      </div>
-      <div class="form-field">
-        <label for="art-title">Title</label>
-        <input
-          id="art-title"
-          class="field-input"
-          bind:value={title}
-          required
-          placeholder="e.g., Notes on Transformer Saturation"
-        />
-      </div>
-      <div class="form-grid-2">
-        <div class="form-field">
-          <label for="art-rev">Version</label>
-          <input id="art-rev" class="field-input" bind:value={revision} />
-        </div>
-        <div class="form-field">
-          <label for="art-loc">Link or file path (optional)</label>
-          <input id="art-loc" class="field-input" bind:value={location} placeholder="https://… or local://…" />
-        </div>
-      </div>
-      <div class="form-field">
-        <label for="art-body">Text / Markdown</label>
-        <textarea
-          id="art-body"
-          class="field-textarea field-textarea-tall"
-          bind:value={body}
-          required
-          placeholder="Paste an article, excerpt, or notes…"
-        ></textarea>
-      </div>
-      {#if error}
-        <div class="toast error toast-inline">{error}</div>
-      {/if}
-      <div class="modal-footer">
-        <button class="btn" type="button" onclick={onClose}>Cancel</button>
-        <button class="btn btn-primary" type="submit" disabled={submitting}>
-          {submitting ? 'Adding…' : 'Add OP'}
-        </button>
-      </div>
-    </form>
+  {/snippet}
+  <div class="form-field">
+    <label for="file-pick">Load local file (optional)</label>
+    <input
+      id="file-pick"
+      type="file"
+      accept=".md,.markdown,.txt"
+      onchange={handleFileImport}
+    />
   </div>
-</div>
+  <div class="form-field">
+    <label for="art-title">Title</label>
+    <input
+      id="art-title"
+      class="field-input"
+      bind:value={title}
+      required
+      placeholder="e.g., Notes on Transformer Saturation"
+    />
+  </div>
+  <div class="form-grid-2">
+    <div class="form-field">
+      <label for="art-rev">Version</label>
+      <input id="art-rev" class="field-input" bind:value={revision} />
+    </div>
+    <div class="form-field">
+      <label for="art-loc">Link or file path (optional)</label>
+      <input
+        id="art-loc"
+        class="field-input"
+        bind:value={location}
+        placeholder="https://… or local://…"
+      />
+    </div>
+  </div>
+  <div class="form-field">
+    <label for="art-body">Text / Markdown</label>
+    <textarea
+      id="art-body"
+      class="field-textarea field-textarea-tall"
+      bind:value={body}
+      required
+      placeholder="Paste an article, excerpt, or notes…"
+    ></textarea>
+  </div>
+</ModalForm>

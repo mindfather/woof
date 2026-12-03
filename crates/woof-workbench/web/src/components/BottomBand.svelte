@@ -6,6 +6,7 @@
     staticMode = false,
     currentActor = '',
     onSendMessage = async () => {},
+    onEditMessage = async () => false,
     onRemoveMessage = async () => {},
     onOpenPromote = () => {},
   } = $props();
@@ -13,17 +14,45 @@
   let showChatDrawer = $state(true);
   let chatInput = $state('');
   let chatReplyTo = $state(null);
+  let editing = $state(null);
+  let savingEdit = $state(false);
+
+  function editMessage(message) {
+    editing = message;
+    chatInput = message.body;
+    chatReplyTo = null;
+  }
+
+  function clearComposer() {
+    editing = null;
+    chatInput = '';
+    chatReplyTo = null;
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     if (!chatInput.trim()) return;
+    if (editing) {
+      if (savingEdit) return;
+      savingEdit = true;
+      try {
+        const saved = await onEditMessage(
+          band.conversation.conversation_id,
+          editing,
+          chatInput.trim(),
+        );
+        if (saved) clearComposer();
+      } finally {
+        savingEdit = false;
+      }
+      return;
+    }
     await onSendMessage({
       conversation_id: band.conversation.conversation_id,
       body: chatInput.trim(),
       reply_to: chatReplyTo,
     });
-    chatInput = '';
-    chatReplyTo = null;
+    clearComposer();
   }
 </script>
 
@@ -31,12 +60,17 @@
   <div class="decisions-panel" data-woof-section="adoptions">
     <div class="margin-header">
       <h2 class="margin-title">Decisions &amp; Dissent</h2>
-      <span class="margin-subtitle">Calls made + objections kept on record</span>
+      <span class="margin-subtitle">Calls made + objections kept on record</span
+      >
     </div>
 
     {#if band.adoptions.length > 0}
       {#each band.adoptions as ad}
-        <article class="card" data-woof-record={ad.id} data-woof-schema="woof:adoption/v1">
+        <article
+          class="card"
+          data-woof-record={ad.id}
+          data-woof-schema="woof:adoption/v1"
+        >
           <div class="card-top">
             <span class="badge lineage">Picked: {ad.selected.title}</span>
             <span class="author-tag">by {shortActor(ad.author)}</span>
@@ -71,17 +105,29 @@
     <div class="margin-header">
       <div>
         <h2 class="margin-title">Shoutbox</h2>
-        <span class="margin-subtitle">Disposable chatter — promote anything worth keeping</span>
+        <span class="margin-subtitle"
+          >Disposable chatter — promote anything worth keeping</span
+        >
       </div>
-      <button class="btn-quiet" type="button" onclick={() => (showChatDrawer = !showChatDrawer)}>
-        {showChatDrawer ? 'Hide' : `Open (${band.conversation.messages.length})`}
+      <button
+        class="btn-quiet"
+        type="button"
+        onclick={() => (showChatDrawer = !showChatDrawer)}
+      >
+        {showChatDrawer
+          ? 'Hide'
+          : `Open (${band.conversation.messages.length})`}
       </button>
     </div>
 
     {#if showChatDrawer}
       <div class="chat-list">
         {#each band.conversation.messages as msg (msg.id)}
-          <div class="chat-msg" class:tombstone={msg.body === null} data-woof-message={msg.id}>
+          <div
+            class="chat-msg"
+            class:tombstone={msg.body === null}
+            data-woof-message={msg.id}
+          >
             <div class="card-top">
               <strong class="chat-author">{shortActor(msg.author)}</strong>
               <div class="badge-row">
@@ -98,17 +144,38 @@
               <p class="card-body chat-body">{msg.body}</p>
               {#if !staticMode}
                 <div class="card-actions chat-actions">
-                  <button class="btn-quiet" type="button" onclick={() => onOpenPromote(msg)}>
+                  <button
+                    class="btn-quiet"
+                    type="button"
+                    onclick={() => onOpenPromote(msg)}
+                  >
                     &uarr; Save to notes
                   </button>
-                  <button class="btn-quiet" type="button" onclick={() => (chatReplyTo = msg.id)}>
+                  <button
+                    class="btn-quiet"
+                    type="button"
+                    disabled={savingEdit}
+                    onclick={() => {
+                      if (editing) clearComposer();
+                      chatReplyTo = msg.id;
+                    }}
+                  >
                     Reply
                   </button>
                   {#if currentActor === msg.author}
                     <button
                       class="btn-quiet"
                       type="button"
-                      onclick={() => onRemoveMessage(band.conversation.conversation_id, msg)}
+                      disabled={savingEdit}
+                      onclick={() => editMessage(msg)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      class="btn-quiet"
+                      type="button"
+                      onclick={() =>
+                        onRemoveMessage(band.conversation.conversation_id, msg)}
                     >
                       Delete
                     </button>
@@ -122,7 +189,8 @@
         {/each}
         {#if band.conversation.messages.length === 0}
           <p class="epistemic-note">
-            Shoutbox is quiet. Drop quick questions here before turning anything into a note.
+            Shoutbox is quiet. Drop quick questions here before turning anything
+            into a note.
           </p>
         {/if}
       </div>
@@ -132,14 +200,25 @@
           <input
             type="text"
             bind:value={chatInput}
-            placeholder={chatReplyTo
-              ? `Reply to ${chatReplyTo} as ${shortActor(currentActor)}…`
-              : `Say something in shoutbox as ${shortActor(currentActor)}…`}
+            aria-label={editing ? 'Edit message' : 'Chat message'}
+            disabled={savingEdit}
+            placeholder={editing
+              ? 'Edit your message…'
+              : chatReplyTo
+                ? `Reply to ${chatReplyTo} as ${shortActor(currentActor)}…`
+                : `Chat as ${shortActor(currentActor)}…`}
           />
-          {#if chatReplyTo}
-            <button class="btn" type="button" onclick={() => (chatReplyTo = null)}>Clear</button>
+          {#if chatReplyTo || editing}
+            <button
+              class="btn"
+              type="button"
+              disabled={savingEdit}
+              onclick={clearComposer}>Cancel</button
+            >
           {/if}
-          <button class="btn btn-primary" type="submit">Send</button>
+          <button class="btn btn-primary" type="submit" disabled={savingEdit}>
+            {editing ? 'Save edit' : 'Send'}
+          </button>
         </form>
       {/if}
     {/if}

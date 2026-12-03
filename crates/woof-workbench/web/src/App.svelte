@@ -24,10 +24,8 @@
   let activeFrame = $state('');
   let currentActor = $state('actor:you');
   let hoveredExcerptId = $state(null);
-  let hoveredRecordId = $state(null);
   let pendingSelection = $state(null);
 
-  // Single explicit modal state: null | { kind: 'friction', ... } | { kind: 'new_op' } | { kind: 'promote', message }
   let activeModal = $state(null);
 
   let showInspector = $state(false);
@@ -47,9 +45,11 @@
     try {
       const p = await fetchPartition();
       partition = p;
-      const defaultArt = [...(p.artifacts || [])]
-        .sort((a, b) => b.commentary_count - a.commentary_count)[0]?.id;
-      const chosen = nextFocusId || focusId || defaultArt || p.records?.[0]?.id || '';
+      const defaultArt = [...(p.artifacts || [])].sort(
+        (a, b) => b.commentary_count - a.commentary_count,
+      )[0]?.id;
+      const chosen =
+        nextFocusId || focusId || defaultArt || p.records?.[0]?.id || '';
       if (chosen) {
         await loadFocus(chosen, activeFrame);
       }
@@ -103,7 +103,9 @@
     if (!mark) return;
     const exId = mark.getAttribute('data-woof-excerpt-anchor');
     hoveredExcerptId = hoveredExcerptId === exId ? null : exId;
-    const card = document.querySelector(`[data-woof-excerpt-card="${exId}"]`);
+    const card = document.querySelector(
+      `[data-woof-excerpt-card="${CSS.escape(exId)}"]`,
+    );
     if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
@@ -143,6 +145,23 @@
       await loadAll(focusId);
     } catch (err) {
       showToast('error', err.message || String(err));
+    }
+  }
+
+  async function editChatMessage(conversation_id, msg, body) {
+    try {
+      await postJson('/api/v1/messages/edit', {
+        actor: currentActor,
+        conversation_id,
+        id: msg.id,
+        expected_revision: msg.revision,
+        body,
+      });
+      await loadAll(focusId);
+      return true;
+    } catch (err) {
+      showToast('error', err.message || String(err));
+      return false;
     }
   }
 
@@ -208,9 +227,20 @@
       ? renderMarkdownWithExcerpts(
           focus.center.body_markdown,
           focus.right_margin.excerpts,
-          hoveredExcerptId
+          hoveredExcerptId,
         )
-      : ''
+      : '',
+  );
+
+  const hasRevisions = $derived(
+    focus?.center.superseded_by.length ||
+      focus?.center.supersedes.length ||
+      focus?.center.withdrawals.length,
+  );
+  const focusQuery = $derived(
+    new URLSearchParams(
+      activeFrame ? { id: focusId, frame: activeFrame } : { id: focusId },
+    ).toString(),
   );
 </script>
 
@@ -236,27 +266,33 @@
         </select>
       </label>
 
-      <label>
-        <span class="control-label">Goal</span>
-        <select
-          class="folio-select"
-          value={activeFrame}
-          onchange={(e) => {
-            activeFrame = e.currentTarget.value;
-            loadFocus(focusId, activeFrame);
-          }}
-          aria-label="Filter by goal"
-        >
-          <option value="">All goals</option>
-          {#each partition.frames as fr}
-            <option value={fr.id}>{fr.title}</option>
-          {/each}
-        </select>
-      </label>
+      {#if !staticMode}
+        <label>
+          <span class="control-label">Goal</span>
+          <select
+            class="folio-select"
+            value={activeFrame}
+            onchange={(e) => {
+              activeFrame = e.currentTarget.value;
+              loadFocus(focusId, activeFrame);
+            }}
+            aria-label="Filter by goal"
+          >
+            <option value="">All goals</option>
+            {#each partition.frames as fr}
+              <option value={fr.id}>{fr.title}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
     {/if}
 
     {#if !staticMode}
-      <button class="btn" type="button" onclick={() => (activeModal = { kind: 'new_op' })}>
+      <button
+        class="btn"
+        type="button"
+        onclick={() => (activeModal = { kind: 'new_op' })}
+      >
         + New OP
       </button>
     {/if}
@@ -266,9 +302,13 @@
     {#if staticMode}
       <span class="static-pill">Offline Snapshot</span>
     {:else if partition}
-      <label title="Local test handle — switch personas to try cross-author pushback and author-only edits">
+      <label title="Switch local authors to try editing or replying">
         <span class="control-label">As</span>
-        <select class="folio-select" bind:value={currentActor} aria-label="Switch local test persona">
+        <select
+          class="folio-select"
+          bind:value={currentActor}
+          aria-label="Switch local test persona"
+        >
           {#each partition.personas as p}
             <option value={p.id}>{p.label}</option>
           {/each}
@@ -280,11 +320,18 @@
       {showInspector ? 'Hide Inspect' : 'Inspect'}
     </button>
 
-    <button class="btn" type="button" onclick={copyMarkdownBrief}>Copy MD</button>
+    <button class="btn" type="button" onclick={copyMarkdownBrief}
+      >Copy MD</button
+    >
 
     {#if !staticMode}
       <a class="btn btn-link" href="/api/v1/export.html">Save HTML</a>
-      <button class="btn-quiet" type="button" onclick={resetSeed} title="Reset local log to sample posts">
+      <button
+        class="btn-quiet"
+        type="button"
+        onclick={resetSeed}
+        title="Reset local log to sample posts"
+      >
         Reset
       </button>
     {/if}
@@ -294,7 +341,9 @@
 {#if toast}
   <div class="toast {toast.kind}" role="status">
     <span>{toast.text}</span>
-    <button class="btn-quiet" type="button" onclick={() => (toast = null)}>Dismiss</button>
+    <button class="btn-quiet" type="button" onclick={() => (toast = null)}
+      >Dismiss</button
+    >
   </div>
 {/if}
 
@@ -306,9 +355,14 @@
           <strong>Markdown Brief</strong>
           {#if !staticMode}
             <span class="inspector-links">
-              <a href={`/api/v1/focus.json?id=${encodeURIComponent(focus.focus_id)}`} target="_blank">focus.json</a>
-              <a href={`/api/v1/focus.md?id=${encodeURIComponent(focus.focus_id)}`} target="_blank">focus.md</a>
-              <a href="/api/v1/partition.json" target="_blank">partition.json</a>
+              <a href={`/api/v1/focus.json?${focusQuery}`} target="_blank">
+                focus.json
+              </a>
+              <a href={`/api/v1/focus.md?${focusQuery}`} target="_blank">
+                focus.md
+              </a>
+              <a href="/api/v1/partition.json" target="_blank">partition.json</a
+              >
               <a href="/api/v1/log.jsonl" target="_blank">log.jsonl</a>
             </span>
           {/if}
@@ -347,7 +401,11 @@
         <nav class="breadcrumbs" aria-label="Path">
           {#each focus.breadcrumbs as crumb, idx}
             {#if idx < focus.breadcrumbs.length - 1}
-              <button class="crumb-btn" type="button" onclick={() => loadFocus(crumb.id)}>
+              <button
+                class="crumb-btn"
+                type="button"
+                onclick={() => loadFocus(crumb.id)}
+              >
                 {crumb.label}
               </button>
               <span>&rsaquo;</span>
@@ -375,7 +433,11 @@
           <span>&middot; {focus.center.location}</span>
         {/if}
         {#if focus.center.status}
-          <span class="badge {focus.center.status === 'active' ? 'revision' : 'warn'}">
+          <span
+            class="badge {focus.center.status === 'active'
+              ? 'revision'
+              : 'warn'}"
+          >
             {focus.center.status}
           </span>
         {/if}
@@ -400,7 +462,9 @@
       {/if}
 
       {#if focus.center.quote}
-        <blockquote class="quote-snippet quote-featured">“{focus.center.quote}”</blockquote>
+        <blockquote class="quote-snippet quote-featured">
+          “{focus.center.quote}”
+        </blockquote>
       {/if}
 
       {#if focus.center.rationale}
@@ -409,14 +473,33 @@
         </div>
       {/if}
 
-      {#if focus.center.superseded_by.length > 0 || focus.center.supersedes.length > 0 || focus.center.withdrawals.length > 0}
+      {#if focus.center.diagnostics.length}
+        <section class="section-block">
+          <h2 class="section-kicker">Unresolved or invalid references</h2>
+          <ul class="epistemic-note">
+            {#each focus.center.diagnostics as diagnostic}
+              <li>
+                {diagnostic.field}: {diagnostic.target_record}
+                {diagnostic.target_part ? `#${diagnostic.target_part}` : ''}
+                ({diagnostic.resolution.replaceAll('_', ' ')})
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if hasRevisions}
         <div class="section-block revision-trail">
           <div class="section-kicker"><span>Revisions</span></div>
           {#each focus.center.supersedes as prev}
             <div class="badge revision badge-spread">
               <span>Updates earlier take: {prev.reason}</span>
               {#if prev.related_id}
-                <button class="btn-quiet" type="button" onclick={() => loadFocus(prev.related_id)}>
+                <button
+                  class="btn-quiet"
+                  type="button"
+                  onclick={() => loadFocus(prev.related_id)}
+                >
                   Older &rarr;
                 </button>
               {/if}
@@ -426,7 +509,11 @@
             <div class="badge warn badge-spread">
               <span>Updated later: {next.reason}</span>
               {#if next.related_id}
-                <button class="btn-quiet" type="button" onclick={() => loadFocus(next.related_id)}>
+                <button
+                  class="btn-quiet"
+                  type="button"
+                  onclick={() => loadFocus(next.related_id)}
+                >
                   Newer &rarr;
                 </button>
               {/if}
@@ -439,7 +526,11 @@
       {/if}
 
       {#if pendingSelection}
-        <div class="selection-bar" role="region" aria-label="Selected passage action">
+        <div
+          class="selection-bar"
+          role="region"
+          aria-label="Selected passage action"
+        >
           <span class="selection-quote">“{pendingSelection.quote}”</span>
           <div class="row-actions">
             <button
@@ -456,7 +547,11 @@
             >
               Quote &amp; reply
             </button>
-            <button class="btn-quiet btn-dismiss-dark" type="button" onclick={() => (pendingSelection = null)}>
+            <button
+              class="btn-quiet btn-dismiss-dark"
+              type="button"
+              onclick={() => (pendingSelection = null)}
+            >
               &times;
             </button>
           </div>
@@ -468,7 +563,8 @@
           {#if focus.center.record_type === 'artifact' && !staticMode}
             Highlight any text to quote it, or reply to the OP.
           {:else}
-            Focused on a reply — its own sources, objections, and edits wrap around it.
+            Focused on a reply — its own sources, objections, and edits wrap
+            around it.
           {/if}
         </span>
         {#if !staticMode}
@@ -495,22 +591,23 @@
       {staticMode}
       {currentActor}
       {hoveredExcerptId}
-      {hoveredRecordId}
       onHoverExcerpt={(id) => (hoveredExcerptId = id)}
-      onHoverRecord={(id) => (hoveredRecordId = id)}
       onFocus={(id) => loadFocus(id)}
       onOpenFriction={(ctx) => (activeModal = { kind: 'friction', ...ctx })}
     />
   </main>
 
-  <BottomBand
-    band={focus.bottom_band}
-    {staticMode}
-    {currentActor}
-    onSendMessage={sendChatMessage}
-    onRemoveMessage={removeChatMessage}
-    onOpenPromote={(message) => (activeModal = { kind: 'promote', message })}
-  />
+  {#key focus.bottom_band.conversation.conversation_id}
+    <BottomBand
+      band={focus.bottom_band}
+      {staticMode}
+      {currentActor}
+      onSendMessage={sendChatMessage}
+      onEditMessage={editChatMessage}
+      onRemoveMessage={removeChatMessage}
+      onOpenPromote={(message) => (activeModal = { kind: 'promote', message })}
+    />
+  {/key}
 {:else}
   <div class="loading-shell">Loading…</div>
 {/if}
@@ -519,6 +616,8 @@
   {#key activeModal}
     <FrictionModal
       context={activeModal}
+      isReasoning={partition.records.find((r) => r.id === activeModal.targetId)
+        ?.is_reasoning ?? false}
       {currentActor}
       records={partition.records}
       frames={partition.frames}

@@ -1,12 +1,17 @@
-// Unified client for live localhost API and offline single-file static HTML bundles.
+function staticBundle() {
+  return typeof window === 'undefined'
+    ? undefined
+    : window.__WOOF_STATIC_BUNDLE__;
+}
 
 export function isStaticBundle() {
-  return typeof window !== 'undefined' && Boolean(window.__WOOF_STATIC_BUNDLE__);
+  return Boolean(staticBundle());
 }
 
 export async function fetchPartition() {
-  if (isStaticBundle()) {
-    return window.__WOOF_STATIC_BUNDLE__;
+  const bundle = staticBundle();
+  if (bundle) {
+    return bundle;
   }
   const res = await fetch('/api/v1/partition.json');
   if (!res.ok) throw new Error(await readError(res));
@@ -14,11 +19,9 @@ export async function fetchPartition() {
 }
 
 export async function fetchFocus(id, frame = '') {
-  if (isStaticBundle()) {
-    const bundle = window.__WOOF_STATIC_BUNDLE__;
-    const view = bundle.focus_views?.[id];
-    if (!view) throw new Error(`Record '${id}' is not present in this static export.`);
-    return view;
+  const bundle = staticBundle();
+  if (bundle) {
+    return staticFocus(bundle, id);
   }
   const params = new URLSearchParams({ id });
   if (frame) params.set('frame', frame);
@@ -28,9 +31,9 @@ export async function fetchFocus(id, frame = '') {
 }
 
 export async function fetchFocusMarkdown(id, frame = '') {
-  if (isStaticBundle()) {
-    const view = await fetchFocus(id, frame);
-    return synthesizeClientMarkdown(view);
+  const bundle = staticBundle();
+  if (bundle) {
+    return staticFocus(bundle, id).markdown;
   }
   const params = new URLSearchParams({ id });
   if (frame) params.set('frame', frame);
@@ -41,7 +44,9 @@ export async function fetchFocusMarkdown(id, frame = '') {
 
 export async function postJson(endpoint, payload) {
   if (isStaticBundle()) {
-    throw new Error('This is a read-only offline HTML export. Run woof-workbench locally to write new notes.');
+    throw new Error(
+      'The offline export is read-only. Start the workbench to add notes.',
+    );
   }
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -62,33 +67,9 @@ async function readError(res) {
   return `Request failed (${res.status})`;
 }
 
-function synthesizeClientMarkdown(focus) {
-  const lines = [
-    `# ${focus.center.title} (\`${focus.center.id}\`)`,
-    '',
-    `- Role: ${focus.center.plain_role}`,
-    `- Author/Submitter: \`${focus.center.author}\``,
-    '',
-  ];
-  if (focus.center.body_markdown) {
-    lines.push('## Center Text', '', focus.center.body_markdown, '');
+function staticFocus(bundle, id) {
+  if (!Object.hasOwn(bundle.focus_views, id)) {
+    throw new Error(`Record '${id}' is not present in this static export.`);
   }
-  if (focus.center.rationale) {
-    lines.push('## Rationale', '', focus.center.rationale, '');
-  }
-  if (focus.left_margin.lineage.collapsed_origins.length) {
-    lines.push('## Collapsed Upstream Origins', '');
-    for (const g of focus.left_margin.lineage.collapsed_origins) {
-      lines.push(`- **${g.origin_label}** (\`${g.origin_id}\`): ${g.note}`);
-    }
-    lines.push('');
-  }
-  if (focus.right_margin.objections.length) {
-    lines.push('## Open Objections', '');
-    for (const o of focus.right_margin.objections) {
-      lines.push(`- [${o.plain_badge}] **${o.title}** (\`${o.author}\`): ${o.rationale}`);
-    }
-    lines.push('');
-  }
-  return lines.join('\n');
+  return bundle.focus_views[id];
 }
