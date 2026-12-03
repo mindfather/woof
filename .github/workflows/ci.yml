@@ -1,71 +1,91 @@
-name: Rust
+name: CI
 on:
   push:
+    branches: [master]
   pull_request:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  verify:
+  style:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
-      - run: cargo +stable fmt --all -- --check
-      - run: cargo +stable check --locked --all-targets --all-features
-      - run: cargo +stable clippy --locked --all-targets --all-features -- -D warnings
-      - name: Tests and exhaustive finite-state checks
-        run: cargo +stable test --locked --release --all-targets --all-features
-      - run: cargo +stable test --locked --doc
-      - run: cargo +stable doc --locked --no-deps
-        env:
-          RUSTDOCFLAGS: -D warnings
-      - run: cargo +stable run --locked --example automugen
-      - run: cargo +stable run --locked --example ableton
-      - run: cargo +stable run --locked --example conversation
-      - run: cargo +stable run --locked --example message_views
-      - run: cargo +stable run --locked --example contribution_views
-      - run: cargo +stable run --locked --example epistemic
-      - run: cargo +stable run --locked --example graph_reads
-      - run: cargo +stable run --locked --example alternate_graph
-      - name: Host tests without the std feature
-        run: |
-          cargo +stable check --locked --all-targets --no-default-features
-          cargo +stable clippy --locked --all-targets --no-default-features -- -D warnings
-          cargo +stable test --locked --release --all-targets --no-default-features
-          cargo +stable test --locked --doc --no-default-features
-          cargo +stable run --locked --example automugen --no-default-features
-          cargo +stable run --locked --example ableton --no-default-features
-          cargo +stable run --locked --example conversation --no-default-features
-          cargo +stable run --locked --example graph_reads --no-default-features
-          cargo +stable run --locked --example alternate_graph --no-default-features
-          cargo +stable run --locked --example message_views --no-default-features
-          cargo +stable run --locked --example contribution_views --no-default-features
-          cargo +stable run --locked --example epistemic --no-default-features
-          cargo +stable doc --locked --no-deps --no-default-features
-        env:
-          RUSTDOCFLAGS: -D warnings
-      - name: Bare-metal no_std library (no dev-feature unification)
-        run: |
-          rustup target add thumbv7em-none-eabi --toolchain stable
-          cargo +stable check --locked --lib --no-default-features --target thumbv7em-none-eabi
-          cargo +stable tree --locked --no-default-features -e normal,features
-      - name: Workbench crate checks
-        run: |
-          cargo +stable check --locked -p woof-workbench --all-targets
-          cargo +stable clippy --locked -p woof-workbench --all-targets -- -D warnings
-          cargo +stable test --locked -p woof-workbench
-      - name: Workbench frontend build
-        uses: pnpm/action-setup@v4
-        with:
-          version: 12
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: crates/woof-workbench/web/pnpm-lock.yaml
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -c rustfmt
+      - run: scripts/check.sh fmt
+      - run: scripts/check.sh width
+
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -c clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/check.sh core
+
+  nostd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
       - run: |
-          pnpm --dir crates/woof-workbench/web install --frozen-lockfile
-          node --test crates/woof-workbench/web/src/lib/markdown.test.js
-          pnpm --dir crates/woof-workbench/web build
+          rustup toolchain install stable --profile minimal -c clippy \
+            --target thumbv7em-none-eabi
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/check.sh nostd
+
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/check.sh examples
+
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.81 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: "1.81"
+      - run: cargo +1.81 check --locked -p woof --lib
+      - run: cargo +1.81 check --locked -p woof --lib --no-default-features
+
+  workbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -c clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/check.sh workbench
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: crates/woof-workbench/web/package.json
+          cache: true
+          cache_dependency_path: crates/woof-workbench/web/pnpm-lock.yaml
+      - run: scripts/check.sh web
+
+  deny:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
