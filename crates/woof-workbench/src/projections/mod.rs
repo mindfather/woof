@@ -8,6 +8,9 @@ mod margin;
 mod reasoning;
 pub mod types;
 
+#[cfg(test)]
+mod goal_tests;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use woof::schema::{
@@ -631,7 +634,15 @@ fn project_focus_with_index<'a>(
   let center = build_center_view(idx, record);
   let lineage_view = lineage::project_lineage(idx, &scope_ids);
   let contexts = reasoning::project_contexts(idx, &scope_ids);
-  let frames = reasoning::project_relevant_frames(idx, &scope_ids);
+  // A reply inherits its OP's goals, not frames it happens to link to.
+  let frames = match breadcrumbs.first() {
+    Some(root) if root.record_type == "artifact" && root.id != focus_key => {
+      reasoning::project_relevant_frames(idx, &idx.artifact_scope(&root.id))
+    }
+    _ => reasoning::project_relevant_frames(idx, &scope_ids),
+  };
+  let frame_filter =
+    frame_filter.filter(|id| frames.iter().any(|frame| frame.id == *id));
   let reasoning_views =
     reasoning::project_reasonings(idx, &scope_ids, frame_filter);
   let capabilities = reasoning::project_capabilities(idx, &scope_ids);

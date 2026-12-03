@@ -27,7 +27,7 @@
   );
   let sourceRole = $state('reported_from');
   // svelte-ignore state_referenced_locally
-  let frameId = $state(activeFrame || frames[0]?.id || '');
+  let frameId = $state(activeFrame);
   let goalLabel = $state('');
   // svelte-ignore state_referenced_locally
   let targetPart = $state(context.targetPart || '');

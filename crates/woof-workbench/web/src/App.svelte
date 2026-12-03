@@ -20,8 +20,9 @@
 
   let partition = $state(null);
   let focus = $state(null);
-  let focusId = $state('');
-  let activeFrame = $state('');
+  const focusId = $derived(focus?.focus_id ?? '');
+  const activeFrame = $derived(focus?.active_frame_filter ?? '');
+  let focusRequest = 0;
   let currentActor = $state('actor:you');
   let hoveredExcerptId = $state(null);
   let pendingSelection = $state(null);
@@ -51,7 +52,7 @@
       const chosen =
         nextFocusId || focusId || defaultArt || p.records?.[0]?.id || '';
       if (chosen) {
-        await loadFocus(chosen, activeFrame);
+        await loadFocus(chosen);
       }
     } catch (err) {
       showToast('error', err.message || String(err));
@@ -59,27 +60,56 @@
   }
 
   async function loadFocus(id, frame = activeFrame) {
+    const request = ++focusRequest;
     try {
-      const f = await fetchFocus(id, frame);
-      focus = f;
-      focusId = id;
+      const nextFocus = await fetchFocus(id, frame);
+      if (request !== focusRequest) return;
+      focus = nextFocus;
       pendingSelection = null;
-      if (showInspector) {
-        inspectorMarkdown = await fetchFocusMarkdown(id, frame);
-      }
+      if (showInspector) await loadInspector();
     } catch (err) {
-      showToast('error', err.message || String(err));
+      if (request === focusRequest) {
+        showToast('error', err.message || String(err));
+      }
     }
   }
 
-  async function toggleInspector() {
-    showInspector = !showInspector;
-    if (showInspector && focusId) {
-      try {
-        inspectorMarkdown = await fetchFocusMarkdown(focusId, activeFrame);
-      } catch (err) {
+  async function loadInspector() {
+    const shownFocus = focus;
+    inspectorMarkdown = '';
+    try {
+      const markdown = await fetchFocusMarkdown(focusId, activeFrame);
+      if (focus === shownFocus) inspectorMarkdown = markdown;
+    } catch (err) {
+      if (focus === shownFocus) {
         inspectorMarkdown = `Failed to load Markdown brief: ${err.message}`;
       }
+    }
+  }
+
+  function toggleInspector() {
+    showInspector = !showInspector;
+    if (showInspector && focus) loadInspector();
+  }
+
+  async function openFriction(context) {
+    const shownFocus = focus;
+    const previousModal = activeModal;
+    try {
+      // Linked cards can bring in records from another OP.
+      const targetFocus =
+        context.targetId === focusId
+          ? shownFocus
+          : await fetchFocus(context.targetId, activeFrame);
+      if (focus !== shownFocus || activeModal !== previousModal) return;
+      activeModal = {
+        kind: 'friction',
+        ...context,
+        frames: targetFocus.left_margin.frames,
+        activeFrame: targetFocus.active_frame_filter ?? '',
+      };
+    } catch (err) {
+      showToast('error', err.message || String(err));
     }
   }
 
@@ -209,8 +239,8 @@
     if (!confirm('Reset the local JSONL log back to the sample posts?')) return;
     try {
       await postJson('/api/v1/reset-seed', {});
-      activeFrame = '';
-      focusId = '';
+      ++focusRequest;
+      focus = null;
       showToast('ok', 'Partition reset to sample posts.');
       await loadAll();
     } catch (err) {
@@ -257,7 +287,7 @@
         <select
           class="folio-select"
           value={focus?.breadcrumbs?.[0]?.id || focusId}
-          onchange={(e) => loadFocus(e.currentTarget.value, activeFrame)}
+          onchange={(e) => loadFocus(e.currentTarget.value)}
           aria-label="Select OP"
         >
           {#each partition.artifacts as art}
@@ -266,20 +296,17 @@
         </select>
       </label>
 
-      {#if !staticMode}
+      {#if !staticMode && focus}
         <label>
           <span class="control-label">Goal</span>
           <select
             class="folio-select"
             value={activeFrame}
-            onchange={(e) => {
-              activeFrame = e.currentTarget.value;
-              loadFocus(focusId, activeFrame);
-            }}
+            onchange={(e) => loadFocus(focusId, e.currentTarget.value)}
             aria-label="Filter by goal"
           >
             <option value="">All goals</option>
-            {#each partition.frames as fr}
+            {#each focus.left_margin.frames as fr}
               <option value={fr.id}>{fr.title}</option>
             {/each}
           </select>
@@ -389,11 +416,8 @@
       {activeFrame}
       {staticMode}
       onFocus={(id) => loadFocus(id)}
-      onToggleFrame={(fid) => {
-        activeFrame = activeFrame === fid ? '' : fid;
-        loadFocus(focusId, activeFrame);
-      }}
-      onOpenFriction={(ctx) => (activeModal = { kind: 'friction', ...ctx })}
+      onToggleFrame={(id) => loadFocus(focusId, activeFrame === id ? '' : id)}
+      onOpenFriction={openFriction}
     />
 
     <section class="center-text" data-woof-zone="center-text" aria-label="OP">
@@ -537,8 +561,7 @@
               class="btn btn-light"
               type="button"
               onclick={() =>
-                (activeModal = {
-                  kind: 'friction',
+                openFriction({
                   targetId: pendingSelection.targetId,
                   targetTitle: pendingSelection.targetTitle,
                   quote: pendingSelection.quote,
@@ -572,8 +595,7 @@
             class="btn btn-primary"
             type="button"
             onclick={() =>
-              (activeModal = {
-                kind: 'friction',
+              openFriction({
                 targetId: focus.center.id,
                 targetTitle: focus.center.title,
                 targetAuthor: focus.center.author,
@@ -593,7 +615,7 @@
       {hoveredExcerptId}
       onHoverExcerpt={(id) => (hoveredExcerptId = id)}
       onFocus={(id) => loadFocus(id)}
-      onOpenFriction={(ctx) => (activeModal = { kind: 'friction', ...ctx })}
+      onOpenFriction={openFriction}
     />
   </main>
 
@@ -620,8 +642,8 @@
         ?.is_reasoning ?? false}
       {currentActor}
       records={partition.records}
-      frames={partition.frames}
-      {activeFrame}
+      frames={activeModal.frames}
+      activeFrame={activeModal.activeFrame}
       onClose={() => (activeModal = null)}
       onSubmitNote={submitNote}
       onSubmitFriction={submitFriction}
