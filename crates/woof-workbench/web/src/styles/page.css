@@ -825,6 +825,137 @@ button {
   border-top: 1px solid var(--rule);
 }
 
+/* Component utilities replacing inline styles */
+.btn-link {
+  text-decoration: none;
+}
+
+.btn-light {
+  background: #f9f6ef;
+  color: #1f1c18;
+}
+
+.btn-dismiss-dark {
+  color: #d6cec0;
+}
+
+.push-right {
+  margin-left: auto;
+}
+
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.badge-spread {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.badge-wrap {
+  white-space: normal;
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 0.15rem;
+}
+
+.origin-link {
+  text-align: left;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 0;
+}
+
+.link-inline {
+  padding: 0;
+  text-align: left;
+}
+
+.cap-task {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ctx-id {
+  font-weight: 600;
+}
+
+.source-note {
+  margin-bottom: 1rem;
+}
+
+.quote-featured {
+  font-size: 1.05rem;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.revision-trail {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+}
+
+.chat-author {
+  font-size: 0.78rem;
+}
+
+.chat-body {
+  margin: 0.2rem 0 0;
+}
+
+.chat-actions {
+  margin-top: 0.3rem;
+}
+
+.inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.inspector-links {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.field-textarea-tall {
+  min-height: 160px;
+}
+
+.toast-inline {
+  margin: 0;
+}
+
+.label-tight {
+  margin: 0;
+}
+
+.loading-shell {
+  padding: 3rem;
+  text-align: center;
+  font-family: var(--font-serif);
+}
+
 /* Responsive fallback for narrower screens */
 @media (max-width: 1120px) {
   .reading-page {

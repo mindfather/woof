@@ -7,8 +7,12 @@ name = "woof"
 version = "0.1.0"
 edition = "2021"
 license = "BSD-3-Clause"
+readme = "README.md"
+repository = "https://github.com/mindfather/woof"
 publish = false
 description = "Attributable contributions, evidence, and revisable judgments"
+keywords = ["knowledge-graph", "epistemic", "no-std", "provenance", "annotations"]
+categories = ["data-structures", "no-std"]
 
 [features]
 default = ["std"]

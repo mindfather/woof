@@ -10,28 +10,26 @@
     onSubmitFriction = async () => {},
   } = $props();
 
-  let mode = $state('note');
+  // Mounted inside `{#key activeModal}`, so initial state is read once without an `$effect` sync loop.
+  // svelte-ignore state_referenced_locally
+  let mode = $state(context.defaultMode || 'note');
   let title = $state('');
-  let rationale = $state('');
+  // svelte-ignore state_referenced_locally
+  let rationale = $state(context.existingRationale || '');
   let reason = $state('');
   let issue = $state('premise_not_established');
-  let sourceId = $state('');
+  // svelte-ignore state_referenced_locally
+  let sourceId = $state(records.find((r) => r.id !== context.targetId)?.id || '');
   let sourceRole = $state('reported_from');
-  let frameId = $state('');
+  // svelte-ignore state_referenced_locally
+  let frameId = $state(activeFrame || frames[0]?.id || '');
   let goalLabel = $state('');
-  let targetPart = $state('');
+  // svelte-ignore state_referenced_locally
+  let targetPart = $state(context.targetPart || '');
   let caseId = $state('');
   let answer = $state('denied');
   let submitting = $state(false);
   let localError = $state('');
-
-  $effect(() => {
-    mode = context.defaultMode || 'note';
-    rationale = context.existingRationale || '';
-    targetPart = context.targetPart || '';
-    sourceId = records.find((r) => r.id !== context.targetId)?.id || '';
-    frameId = activeFrame || frames[0]?.id || '';
-  });
 
   const MOVES = [
     { id: 'note', title: 'Plain Note', desc: 'Regular reply, no structure needed' },
@@ -126,7 +124,7 @@
 </script>
 
 <div class="modal-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && onClose()}>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Respond or record friction move">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Reply">
     <div class="modal-header">
       <h3>{context.quote ? 'Quote & Reply' : `Reply to: ${context.targetTitle}`}</h3>
       <button class="btn-quiet" type="button" onclick={onClose}>Close</button>
@@ -138,7 +136,7 @@
 
     {#if !context.quote}
       <div class="form-field">
-        <span class="control-label" style="margin:0;">Kind of reply</span>
+        <span class="control-label label-tight">Kind of reply</span>
         <div class="move-grid" role="group" aria-label="Choose reply kind">
           {#each MOVES as m}
             <button
@@ -155,7 +153,7 @@
       </div>
     {/if}
 
-    <form onsubmit={handleSubmit} style="display:flex; flex-direction:column; gap:0.7rem;">
+    <form class="modal-form" onsubmit={handleSubmit}>
       {#if mode === 'note'}
         <div class="form-field">
           <label for="note-title">Short heading (optional)</label>
@@ -272,7 +270,7 @@
       {/if}
 
       {#if localError}
-        <div class="toast error" style="margin:0;">{localError}</div>
+        <div class="toast error toast-inline">{localError}</div>
       {/if}
 
       <div class="modal-footer">

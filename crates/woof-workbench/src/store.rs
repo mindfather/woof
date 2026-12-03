@@ -215,6 +215,8 @@ pub enum WorkbenchError {
     Json(serde_json::Error),
     InvalidRequest(String),
     NotFound(String),
+    Unavailable(String),
+    Internal(String),
 }
 
 impl std::fmt::Display for WorkbenchError {
@@ -226,6 +228,8 @@ impl std::fmt::Display for WorkbenchError {
             WorkbenchError::Json(e) => write!(f, "JSON error: {e}"),
             WorkbenchError::InvalidRequest(msg) => write!(f, "{msg}"),
             WorkbenchError::NotFound(msg) => write!(f, "{msg}"),
+            WorkbenchError::Unavailable(msg) => write!(f, "{msg}"),
+            WorkbenchError::Internal(msg) => write!(f, "{msg}"),
         }
     }
 }

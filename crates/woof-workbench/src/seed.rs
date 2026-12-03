@@ -1,7 +1,6 @@
-//! Rich, readable pre-seeded R&D workshop corpus exercising every woof mechanic:
-//! excerpts, lineage collapse, reasoning + case applicability,
-//! targeted slot objections, author supersession, competing evaluation frames,
-//! scoped task capability, adoption preserving dissent, and ephemeral chat.
+//! Sample local corpus exercising all six `woof` schemas, excerpt anchoring,
+//! lineage collapse, case-scoped applicability, objections, author supersession,
+//! evaluation frames, scoped capability, decisions with dissent, and shoutbox chat.
 
 use std::collections::BTreeMap;
 

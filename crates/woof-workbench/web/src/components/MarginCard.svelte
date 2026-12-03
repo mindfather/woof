@@ -1,4 +1,5 @@
 <script>
+  import { shortActor } from '../lib/format.js';
   import MarginCard from './MarginCard.svelte';
 
   let {
@@ -19,10 +20,6 @@
     if (cat === 'reasoning') return 'lineage';
     return '';
   }
-
-  function shortActor(id) {
-    return id?.includes(':') ? id.split(':')[1] : id;
-  }
 </script>
 
 <article
@@ -38,7 +35,7 @@
   onmouseleave={() => onHover(null)}
 >
   <div class="card-top">
-    <div style="display:flex; gap:0.3rem; flex-wrap:wrap; align-items:center;">
+    <div class="badge-row">
       <span class="badge {badgeClass(item.category)}">{item.plain_badge}</span>
       {#if item.target_part}
         <span class="badge warn">slot: {item.target_part}</span>
@@ -73,14 +70,10 @@
 
   {#if item.superseded_by?.length > 0}
     {#each item.superseded_by as rev}
-      <div class="badge revision" style="justify-content:space-between; width:100%;">
+      <div class="badge revision badge-spread">
         <span>Updated: {rev.reason}</span>
         {#if rev.related_id}
-          <button
-            class="btn-quiet"
-            type="button"
-            onclick={() => onCenter(rev.related_id)}
-          >
+          <button class="btn-quiet" type="button" onclick={() => onCenter(rev.related_id)}>
             Newer &rarr;
           </button>
         {/if}
@@ -108,7 +101,13 @@
       <button
         class="btn-quiet"
         type="button"
-        onclick={() => onOpenFriction({ targetId: item.id, targetTitle: item.title, targetAuthor: item.author, defaultMode: 'note' })}
+        onclick={() =>
+          onOpenFriction({
+            targetId: item.id,
+            targetTitle: item.title,
+            targetAuthor: item.author,
+            defaultMode: 'note',
+          })}
       >
         + Reply
       </button>
@@ -116,7 +115,14 @@
         <button
           class="btn-quiet"
           type="button"
-          onclick={() => onOpenFriction({ targetId: item.id, targetTitle: item.title, targetAuthor: item.author, defaultMode: 'update_earlier_take', existingRationale: item.rationale })}
+          onclick={() =>
+            onOpenFriction({
+              targetId: item.id,
+              targetTitle: item.title,
+              targetAuthor: item.author,
+              defaultMode: 'update_earlier_take',
+              existingRationale: item.rationale,
+            })}
         >
           Update take
         </button>
@@ -124,21 +130,12 @@
     {/if}
 
     {#if item.nested_items?.length > 0}
-      <button
-        class="btn-quiet"
-        type="button"
-        style="margin-left:auto;"
-        onclick={() => (expanded = !expanded)}
-      >
-        {expanded ? 'Hide' : 'Show'} {item.nested_items.length} {item.nested_items.length === 1 ? 'reply' : 'replies'}
+      <button class="btn-quiet push-right" type="button" onclick={() => (expanded = !expanded)}>
+        {expanded ? 'Hide' : 'Show'} {item.nested_items.length}
+        {item.nested_items.length === 1 ? 'reply' : 'replies'}
       </button>
     {:else if item.deeper_count > 0}
-      <button
-        class="btn-quiet"
-        type="button"
-        style="margin-left:auto;"
-        onclick={() => onCenter(item.id)}
-      >
+      <button class="btn-quiet push-right" type="button" onclick={() => onCenter(item.id)}>
         {item.deeper_count} more &rarr;
       </button>
     {/if}

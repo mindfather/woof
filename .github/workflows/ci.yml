@@ -67,4 +67,5 @@ jobs:
           cache-dependency-path: crates/woof-workbench/web/pnpm-lock.yaml
       - run: |
           pnpm --dir crates/woof-workbench/web install --frozen-lockfile
+          node --test crates/woof-workbench/web/src/lib/markdown.test.js
           pnpm --dir crates/woof-workbench/web build
