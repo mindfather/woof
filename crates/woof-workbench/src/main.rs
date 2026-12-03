@@ -5,10 +5,12 @@ mod server;
 mod store;
 
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use same_file::Handle;
 use tracing_subscriber::EnvFilter;
 
 use crate::markdown::render_partition_markdown;
@@ -152,17 +154,21 @@ fn valid_origin(origin: &str) -> bool {
 
 fn run(options: Options) -> Result<(), WorkbenchError> {
   if let Some(export) = options.export {
-    let store = WorkbenchStore::open_for_export(options.data)?;
-    return match export {
-      Export::Html(path) => write_export(
-        &path,
-        build_static_export_html(&store, &options.web_dist)?,
-      ),
-      Export::Markdown(path) => write_export(
-        &path,
-        render_partition_markdown(&project_partition(&store)),
-      ),
+    let path = match &export {
+      Export::Html(path) | Export::Markdown(path) => path,
     };
+    if path == &options.data {
+      return Err(export_log_collision());
+    }
+    let original_log = file_handle(&options.data)?;
+    let store = WorkbenchStore::open_for_export(options.data.clone())?;
+    let content = match export {
+      Export::Html(_) => build_static_export_html(&store, &options.web_dist)?,
+      Export::Markdown(_) => {
+        render_partition_markdown(&project_partition(&store))
+      }
+    };
+    return write_export(path, &options.data, original_log.as_ref(), &content);
   }
   let mut store = WorkbenchStore::open_or_seed(options.data)?;
   run_server(
@@ -175,11 +181,54 @@ fn run(options: Options) -> Result<(), WorkbenchError> {
   )
 }
 
-fn write_export(path: &Path, content: String) -> Result<(), WorkbenchError> {
+fn file_handle(path: &Path) -> io::Result<Option<Handle>> {
+  match Handle::from_path(path) {
+    Ok(handle) => Ok(Some(handle)),
+    Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+    Err(err) => Err(err),
+  }
+}
+
+fn export_log_collision() -> WorkbenchError {
+  WorkbenchError::InvalidRequest(
+    "Export destination must not be the --data log.".into(),
+  )
+}
+
+fn write_export(
+  path: &Path,
+  data: &Path,
+  original_log: Option<&Handle>,
+  content: &str,
+) -> Result<(), WorkbenchError> {
   if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
     fs::create_dir_all(parent)?;
   }
-  fs::write(path, content)?;
+  // Open without truncating so the file we check is the one we write.
+  let create = OpenOptions::new().write(true).create_new(true).open(path);
+  let (file, created) = match create {
+    Ok(file) => (file, true),
+    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+      (OpenOptions::new().write(true).open(path)?, false)
+    }
+    Err(err) => return Err(err.into()),
+  };
+  let mut output = Handle::from_file(file)?;
+  // Creating an empty file also makes aliases of a missing log detectable.
+  let aliases_log = original_log == Some(&output)
+    || file_handle(data)?.as_ref() == Some(&output);
+  if aliases_log {
+    if created
+      && file_handle(path)?.as_ref() == Some(&output)
+      && output.as_file().metadata()?.len() == 0
+    {
+      fs::remove_file(path)?;
+    }
+    return Err(export_log_collision());
+  }
+  let file = output.as_file_mut();
+  file.set_len(0)?;
+  file.write_all(content.as_bytes())?;
   tracing::info!(path = %path.display(), "wrote export");
   Ok(())
 }

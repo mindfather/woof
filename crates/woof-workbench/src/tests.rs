@@ -389,19 +389,114 @@ fn reset_seed_replaces_the_log_and_live_state() {
   assert_eq!(focus.bottom_band.conversation.messages[0].id, "msg:vm-001");
 }
 
+fn run_export(
+  log: &Path,
+  web_dist: &Path,
+  export: Export,
+) -> Result<(), WorkbenchError> {
+  run(Options {
+    port: DEFAULT_PORT,
+    data: log.to_path_buf(),
+    web_dist: web_dist.to_path_buf(),
+    dev_origin: None,
+    export: Some(export),
+  })
+}
+
+fn assert_export_rejects_log(dir: &TestDir, log: &Path, out: &Path) {
+  let web_dist = dir.join("index.html");
+  fs::write(&web_dist, "<head></head>").unwrap();
+  for export in [
+    Export::Html(out.to_path_buf()),
+    Export::Markdown(out.to_path_buf()),
+  ] {
+    let result = run_export(log, &web_dist, export);
+    let Err(WorkbenchError::InvalidRequest(message)) = &result else {
+      panic!("expected the export to reject the data log: {result:?}");
+    };
+    assert!(message.contains("--data log"), "{message}");
+  }
+}
+
+#[test]
+fn exports_reject_the_log_and_its_hard_link_without_changing_bytes() {
+  let dir = TestDir::new();
+  let log = dir.join("data.jsonl");
+  WorkbenchStore::open_or_seed(log.clone()).unwrap();
+  let bytes = fs::read(&log).unwrap();
+  let alias = dir.join("hard-link");
+  fs::hard_link(&log, &alias).unwrap();
+
+  assert_export_rejects_log(&dir, &log, &log);
+  assert_eq!(fs::read(&log).unwrap(), bytes);
+  assert_export_rejects_log(&dir, &log, &alias);
+  assert_eq!(fs::read(&log).unwrap(), bytes);
+  assert_eq!(fs::read(alias).unwrap(), bytes);
+}
+
+#[cfg(unix)]
+#[test]
+fn exports_reject_a_symlink_to_the_log_without_changing_bytes() {
+  let dir = TestDir::new();
+  let log = dir.join("data.jsonl");
+  fs::write(&log, b"\n\n").unwrap();
+  let alias = dir.join("symlink");
+  std::os::unix::fs::symlink("data.jsonl", &alias).unwrap();
+
+  assert_export_rejects_log(&dir, &log, &alias);
+  assert_eq!(fs::read(log).unwrap(), b"\n\n");
+  assert_eq!(fs::read_link(alias).unwrap(), Path::new("data.jsonl"));
+}
+
+#[test]
+fn exports_do_not_create_a_missing_log_as_output() {
+  let dir = TestDir::new();
+  let log = dir.join("data/partition.jsonl");
+  assert_export_rejects_log(&dir, &log, &log);
+  assert!(!log.parent().unwrap().exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn exports_do_not_create_the_missing_target_of_a_log_symlink() {
+  let dir = TestDir::new();
+  let log = dir.join("data.jsonl");
+  let out = dir.join("missing.jsonl");
+  std::os::unix::fs::symlink("missing.jsonl", &log).unwrap();
+
+  assert_export_rejects_log(&dir, &log, &out);
+  assert!(!out.exists());
+  assert_eq!(fs::read_link(log).unwrap(), Path::new("missing.jsonl"));
+}
+
+#[test]
+fn exports_replace_unrelated_existing_files() {
+  let dir = TestDir::new();
+  let log = dir.join("data.jsonl");
+  fs::write(&log, b"\n\n").unwrap();
+  let web_dist = dir.join("index.html");
+  fs::write(&web_dist, "<head></head>").unwrap();
+  let out = dir.join("export");
+  for (export, marker) in [
+    (Export::Html(out.clone()), "window.__WOOF_STATIC_BUNDLE__"),
+    (Export::Markdown(out.clone()), "# Woof Partition Brief"),
+  ] {
+    fs::write(&out, "stale content\n".repeat(1024)).unwrap();
+    run_export(&log, &web_dist, export).unwrap();
+    let content = fs::read_to_string(&out).unwrap();
+    assert!(content.contains(marker));
+    assert!(!content.contains("stale content"));
+    assert_eq!(fs::read(&log).unwrap(), b"\n\n");
+  }
+}
+
 #[test]
 fn markdown_export_uses_the_seed_without_creating_a_log() {
   let dir = TestDir::new();
   let log = dir.join("data/partition.jsonl");
   let out = dir.join("export/nested/brief.md");
-  run(Options {
-    port: DEFAULT_PORT,
-    data: log.clone(),
-    web_dist: dir.join("unused.html"),
-    dev_origin: None,
-    export: Some(Export::Markdown(out.clone())),
-  })
-  .unwrap();
+  let web_dist = dir.join("unused.html");
+  run_export(&log, &web_dist, Export::Markdown(out.clone())).unwrap();
   assert!(!log.parent().unwrap().exists());
   assert!(fs::read_to_string(out)
     .unwrap()

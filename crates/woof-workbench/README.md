@@ -41,6 +41,8 @@ subscriber whether or not the variable is set.
 The export flags are mutually exclusive and do not start the server. Exports
 read the existing log or use the sample records in memory if the log is missing
 or empty. They create parent directories and replace the named output file.
+The destination must not be the `--data` path, even if the log is missing.
+This includes paths that refer to the same log through a symbolic or hard link.
 
 For live frontend development, run the server with
 `--dev-origin http://localhost:5173` and start Vite with
